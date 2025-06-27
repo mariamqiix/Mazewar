@@ -1,9 +1,8 @@
 use rand::Rng;
 use rand::prelude::SliceRandom;
-use rand::thread_rng;
 use crate::game::map::Map;
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Player {
     pub name: String,
     pub ip_address: String,
@@ -131,5 +130,27 @@ impl Player {
             "[{}] Pos: ({}, {}) | HP: {} | Score: {} | Kills: {} | Deaths: {}",
             self.name, self.x, self.y, self.health, self.score, self.kills, self.deaths
         );
+    }
+
+    pub fn from_network(name: String, x: f32, y: f32, dir_angle: f32) -> Self {
+        let direction = match (dir_angle.round() as i32) % 360 {
+            0 => Direction::Up,
+            90 => Direction::Right,
+            180 => Direction::Down,
+            270 => Direction::Left,
+            _ => Direction::Up,
+        };
+
+        Player {
+            name,
+            ip_address: String::from("network"),
+            x: x.round() as usize,
+            y: y.round() as usize,
+            score: 0,
+            health: 100,
+            kills: 0,
+            deaths: 0,
+            direction,
+        }
     }
 }

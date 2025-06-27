@@ -6,8 +6,18 @@ use game::player::*;
 use sdl2::keyboard::Keycode;
 use sdl2::pixels::Color;
 use sdl2::rect::Rect;
+use sdl2::render::Canvas;
+use sdl2::video::Window;
+
 use std::time::{Duration, Instant};
 use std::f64::consts::PI;
+use std::net::UdpSocket;
+use std::io::{self, Write};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+use crate::game::player::Player;
 
 extern crate sdl2;
 const WINDOW_WIDTH: u32 = 600;
@@ -19,7 +29,6 @@ const VIEWPORT_OFFSET_Y: i32 = 20;
 const MINIMAP_TILE_SIZE: u32 = 8;
 const VERTICAL_SPACING: u32 = 20; // space between 3D view and minimap
 const MINIMAP_OFFSET_Y: i32 = VIEWPORT_OFFSET_Y + VIEWPORT_HEIGHT as i32 + VERTICAL_SPACING as i32;
-
 
 pub fn poll_input_event() -> Option<Direction> {
     if event::poll(Duration::from_millis(100)).unwrap() {
@@ -37,9 +46,43 @@ pub fn poll_input_event() -> Option<Direction> {
 }
 
 fn main() -> Result<(), String> {
+    let (socket, server_ip, username) = setup_connection();
+    let socket_clone = socket.try_clone().unwrap();
+    let username_clone = username.clone(); 
+    let all_players = Arc::new(Mutex::new(HashMap::<String, Player>::new()));
+    let players_clone = Arc::clone(&all_players);
+
+    thread::spawn(move || {
+        let mut buf = [0u8; 1024];
+        loop {
+            if let Ok((amt, _)) = socket_clone.recv_from(&mut buf) {
+                let msg = String::from_utf8_lossy(&buf[..amt]);
+                if msg.starts_with("Update:") {
+                    let data = msg.trim_start_matches("Update:");
+                    let mut players = players_clone.lock().unwrap();
+                    for entry in data.split('|') {
+                        let parts: Vec<&str> = entry.split(',').collect();
+                        if parts.len() == 4 {
+                            let name = parts[0].to_string();
+                            if name == username_clone {
+                                continue;
+                            }
+                            let x = parts[1].parse().unwrap_or(0.0);
+                            let y = parts[2].parse().unwrap_or(0.0);
+                            let direction = parts[3].parse().unwrap_or(0.0);
+                            players.insert(name.clone(), Player::from_network(name, x, y, direction));
+                        }
+                    }
+                } else if msg.starts_with("Hit:") {
+                    println!("{} was hit!", msg.trim_start_matches("Hit:"));
+                }
+            }
+        }
+    });
+
+
     let sdl_context = sdl2::init()?;
     let video_subsystem = sdl_context.video()?;
-
     let window = video_subsystem
         .window("Maze Warz", 600, 800)
         .position_centered()
@@ -56,6 +99,7 @@ fn main() -> Result<(), String> {
 
     let map = Map::generate();
     let mut player = Player::new("Alice", "192.168.1.42", &map);
+    all_players.lock().unwrap().insert(username.clone(), player.clone());
 
     let mut last_frame = Instant::now();
 
@@ -66,14 +110,17 @@ fn main() -> Result<(), String> {
                 sdl2::event::Event::KeyDown {
                     keycode: Some(key), ..
                 } => match key {
-                    Keycode::Up => player.move_player(Direction::Up, &map),
-                    Keycode::Down => player.move_player(Direction::Down, &map),
-                    Keycode::Left => player.move_player(Direction::Left, &map),
-                    Keycode::Right => player.move_player(Direction::Right, &map),
+                    Keycode::Up => { socket.send_to(b"Move:UP", &server_ip).ok(); },
+                    Keycode::Down => { socket.send_to(b"Move:DOWN", &server_ip).ok(); },
+                    Keycode::Left => { socket.send_to(b"Move:LEFT", &server_ip).ok(); },
+                    Keycode::Right => { socket.send_to(b"Move:RIGHT", &server_ip).ok(); },
+                    Keycode::A => { socket.send_to(b"Rotate:LEFT", &server_ip).ok(); },
+                    Keycode::D => { socket.send_to(b"Rotate:RIGHT", &server_ip).ok(); },
+                    Keycode::Space => { socket.send_to(b"Shoot", &server_ip).ok(); },
                     Keycode::Escape => break 'running,
                     _ => {}
-                },
-                _ => {}
+                }
+                _ => {},
             }
         }
 
@@ -81,11 +128,14 @@ fn main() -> Result<(), String> {
         canvas.clear();
 
         draw_3d_view(&mut canvas, &map, &player)?;
-        draw_minimap(&mut canvas, &map, &player)?;
+        let players = all_players.lock().unwrap();
+        draw_minimap(&mut canvas, &map, &players)?;
+
+        //draw_minimap(&mut canvas, &map, &player)?;
 
         let frame_time = Instant::now().duration_since(last_frame).as_secs_f32();
         let fps = if frame_time > 0.0 { 1.0 / frame_time } else { 0.0 };
-        println!("FPS: {:.2}", fps);
+        //println!("FPS: {:.2}", fps);
         last_frame = Instant::now();
 
         canvas.present();
@@ -94,14 +144,16 @@ fn main() -> Result<(), String> {
 
     Ok(())
 }
-fn draw_minimap(
-    canvas: &mut sdl2::render::Canvas<sdl2::video::Window>,
+
+pub fn draw_minimap(
+    canvas: &mut Canvas<Window>,
     map: &Map,
-    player: &Player,
+    players: &HashMap<String, Player>,
 ) -> Result<(), String> {
     let minimap_width = (map.width as u32) * MINIMAP_TILE_SIZE;
     let minimap_offset_x = ((WINDOW_WIDTH - minimap_width) / 2) as i32;
 
+    // Draw maze tiles
     for (y, row) in map.grid.iter().enumerate() {
         for (x, &cell) in row.iter().enumerate() {
             let color = match cell {
@@ -119,10 +171,13 @@ fn draw_minimap(
         }
     }
 
-    canvas.set_draw_color(Color::RGB(255, 0, 0));
-    let px = player.x as i32 * MINIMAP_TILE_SIZE as i32 + minimap_offset_x;
-    let py = player.y as i32 * MINIMAP_TILE_SIZE as i32 + MINIMAP_OFFSET_Y;
-    canvas.fill_rect(Rect::new(px, py, MINIMAP_TILE_SIZE, MINIMAP_TILE_SIZE))?;
+    // Draw all players as blue squares
+    for player in players.values() {
+        canvas.set_draw_color(Color::RGB(0, 0, 255));
+        let px = player.x as i32 * MINIMAP_TILE_SIZE as i32 + minimap_offset_x;
+        let py = player.y as i32 * MINIMAP_TILE_SIZE as i32 + MINIMAP_OFFSET_Y;
+        canvas.fill_rect(Rect::new(px, py, MINIMAP_TILE_SIZE, MINIMAP_TILE_SIZE))?;
+    }
 
     Ok(())
 }
@@ -225,223 +280,23 @@ pub fn draw_3d_view(
     Ok(())
 }
 
+fn prompt_for_input(prompt: &str) -> String {
+    print!("{}", prompt);
+    io::stdout().flush().unwrap();
+    let mut input = String::new();
+    io::stdin().read_line(&mut input).unwrap();
+    input.trim().to_string()
+}
 
+fn setup_connection() -> (UdpSocket, String, String) {
+    let server_ip = prompt_for_input("Enter IP Address (e.g., 127.0.0.1:34254): ");
+    let username = prompt_for_input("Enter Username: ");
 
-// pub fn draw_3d_view(
-//     canvas: &mut sdl2::render::Canvas<sdl2::video::Window>,
-//     map: &Map,
-//     player: &Player,
-// ) -> Result<(), String> {
-//     let screen_width = 800;
-//     let screen_height = 400;
-//     let fov = PI / 3.0;
-//     let num_rays = screen_width;
-//     let ray_angle_step = fov / num_rays as f64;
+    let socket = UdpSocket::bind("0.0.0.0:0").expect("Couldn't bind to local socket");
+    socket
+        .send_to(format!("Join:{}", username).as_bytes(), &server_ip)
+        .expect("Failed to send join message");
 
-//     let px = player.x as f64 + 0.5;
-//     let py = player.y as f64 + 0.5;
-//     let dir_angle = match player.direction {
-//         Direction::Up => 3.0 * PI / 2.0,
-//         Direction::Down => PI / 2.0,
-//         Direction::Left => PI,
-//         Direction::Right => 0.0,
-//     };
-
-//     for ray in 0..num_rays {
-//         let ray_angle = dir_angle - fov / 2.0 + ray as f64 * ray_angle_step;
-//         let ray_dx = ray_angle.cos();
-//         let ray_dy = ray_angle.sin();
-//         let mut dist = 0.0;
-//         let max_depth = 20.0;
-//         let step_size = 0.01;
-//         let mut rx = px;
-//         let mut ry = py;
-//         let mut hit = false;
-//         let mut hit_x = 0;
-//         let mut hit_y = 0;
-
-//         while dist < max_depth {
-//             rx = px + ray_dx * dist;
-//             ry = py + ray_dy * dist;
-//             let mx = rx as isize;
-//             let my = ry as isize;
-
-//             if mx < 0 || my < 0 || mx as usize >= map.width || my as usize >= map.height {
-//                 break;
-//             }
-
-//             if map.grid[my as usize][mx as usize] == '#' {
-//                 hit = true;
-//                 hit_x = mx as usize;
-//                 hit_y = my as usize;
-//                 break;
-//             }
-
-//             dist += step_size;
-//         }
-
-//         if hit {
-//             let corrected_dist = dist * (dir_angle - ray_angle).cos();
-//             let wall_height = (screen_height as f64 * 0.75) / corrected_dist;
-//             let wall_height = wall_height.min(screen_height as f64);
-//             let wall_top = (screen_height as f64 / 2.0 - wall_height / 2.0) as i32;
-//             let wall_bottom = (screen_height as f64 / 2.0 + wall_height / 2.0) as i32;
-
-//             let cardinal = [(-1, 0), (1, 0), (0, -1), (0, 1)];
-//             let diagonals = [(-1, -1), (-1, 1), (1, -1), (1, 1)];
-//             let mut cardinal_count = 0;
-//             let mut diagonal_empty = 0;
-
-//             for (dx, dy) in cardinal.iter() {
-//                 let nx = hit_x as isize + dx;
-//                 let ny = hit_y as isize + dy;
-//                 if nx >= 0 && ny >= 0 && (nx as usize) < map.width && (ny as usize) < map.height {
-//                     if map.grid[ny as usize][nx as usize] == '#' {
-//                         cardinal_count += 1;
-//                     }
-//                 }
-//             }
-
-//             for (dx, dy) in diagonals.iter() {
-//                 let nx = hit_x as isize + dx;
-//                 let ny = hit_y as isize + dy;
-//                 if nx >= 0 && ny >= 0 && (nx as usize) < map.width && (ny as usize) < map.height {
-//                     if map.grid[ny as usize][nx as usize] != '#' {
-//                         diagonal_empty += 1;
-//                     }
-//                 }
-//             }
-
-//             let is_inner_corner = cardinal_count >= 2 && diagonal_empty >= 2;
-//             let is_outer_corner = cardinal_count == 1 && diagonal_empty >= 2;
-//             let is_edge = cardinal_count < 4;
-
-//             let intensity = (1.0 - corrected_dist / max_depth).clamp(0.0, 1.0);
-//             let shade = (200.0 * intensity) as u8;
-//             let wall_color = Color::RGB(shade, shade, shade);
-
-//             canvas.set_draw_color(wall_color);
-//             canvas.fill_rect(Rect::new(ray as i32, wall_top, 1, wall_height as u32))?;
-
-//             if is_inner_corner || is_outer_corner || is_edge {
-//                 canvas.set_draw_color(Color::RGB(0, 0, 0));
-//                 canvas.fill_rect(Rect::new(ray as i32, wall_top, 1, wall_height as u32))?;
-//             }
-
-//             if wall_top >= 1 {
-//                 canvas.set_draw_color(Color::RGB(0, 0, 0));
-//                 canvas.fill_rect(Rect::new(ray as i32, wall_top, 1, 1))?;
-//             }
-//             if wall_bottom < screen_height as i32 - 1 {
-//                 canvas.set_draw_color(Color::RGB(0, 0, 0));
-//                 canvas.fill_rect(Rect::new(ray as i32, wall_bottom - 1, 1, 1))?;
-//             }
-//         }
-//     }
-
-//     Ok(())
-// }
-
-// pub fn draw_3d_view(
-//     canvas: &mut sdl2::render::Canvas<sdl2::video::Window>,
-//     map: &Map,
-//     player: &Player,
-// ) -> Result<(), String> {
-//     let screen_width = 800;
-//     let screen_height = 400;
-//     let fov = PI / 3.0;
-//     let num_rays = screen_width;
-//     let ray_angle_step = fov / num_rays as f64;
-
-//     let px = player.x as f64 + 0.5;
-//     let py = player.y as f64 + 0.5;
-//     let dir_angle = match player.direction {
-//         Direction::Up => 3.0 * PI / 2.0,
-//         Direction::Down => PI / 2.0,
-//         Direction::Left => PI,
-//         Direction::Right => 0.0,
-//     };
-
-//     for ray in 0..num_rays {
-//         let ray_angle = dir_angle - fov / 2.0 + ray as f64 * ray_angle_step;
-//         let ray_dx = ray_angle.cos() * 0.05;
-//         let ray_dy = ray_angle.sin() * 0.05;
-//         let mut dist = 0.0;
-//         let max_depth = 20.0;
-
-//         let mut hit = false;
-//         let mut rx = px;
-//         let mut ry = py;
-//         let mut hit_x = 0;
-//         let mut hit_y = 0;
-
-//         while !hit && dist < max_depth {
-//             rx += ray_dx;
-//             ry += ray_dy;
-//             dist += 0.05;
-
-//             let mx = rx as usize;
-//             let my = ry as usize;
-
-//             if mx >= map.width || my >= map.height {
-//                 break;
-//             }
-
-//             if map.grid[my][mx] == '#' {
-//                 hit = true;
-//                 hit_x = mx;
-//                 hit_y = my;
-//             }
-//         }
-
-//         if hit {
-//             let corrected_dist = dist * (dir_angle - ray_angle).cos();
-//             let wall_height = (screen_height as f64 * 0.75) / corrected_dist;
-//             let wall_height = wall_height.min(screen_height as f64);
-
-//             let wall_top = (screen_height as f64 / 2.0 - wall_height / 2.0) as i32;
-//             let wall_bottom = (screen_height as f64 / 2.0 + wall_height / 2.0) as i32;
-
-//             let mut is_corner = false;
-//             let neighbors = [(-1, 0), (1, 0), (0, -1), (0, 1)];
-//             let mut wall_count = 0;
-//             for (dx, dy) in neighbors.iter() {
-//                 let nx = hit_x as isize + dx;
-//                 let ny = hit_y as isize + dy;
-//                 if nx >= 0 && ny >= 0 && (nx as usize) < map.width && (ny as usize) < map.height {
-//                     if map.grid[ny as usize][nx as usize] == '#' {
-//                         wall_count += 1;
-//                     }
-//                 }
-//             }
-//             if wall_count <= 2 {
-//                 is_corner = true;
-//             }
-
-//             let base_color = if is_corner {
-//                 Color::RGB(255, 255, 255)
-//             } else {
-//                 Color::RGB(0, 0, 0)
-//             };
-
-//             canvas.set_draw_color(base_color);
-//             let wall_rect = Rect::new(ray as i32, wall_top, 1, wall_height as u32);
-//             canvas.fill_rect(wall_rect)?;
-
-//             canvas.set_draw_color(Color::RGB(0, 0, 0));
-//             if wall_top >= 1 {
-//                 canvas.fill_rect(Rect::new(ray as i32, wall_top, 1, 2))?;
-//             }
-//             if wall_bottom < screen_height as i32 - 1 {
-//                 canvas.fill_rect(Rect::new(ray as i32, wall_bottom - 2, 1, 2))?;
-//             }
-
-//             if is_corner {
-//                 canvas.set_draw_color(Color::RGB(0, 0, 0));
-//                 canvas.fill_rect(Rect::new(ray as i32, wall_top + 2, 1, 3))?;
-//             }
-//         }
-//     }
-
-//     Ok(())
-// }
+    println!("Sent join request to server at {}", server_ip);
+    (socket, server_ip, username)
+}
