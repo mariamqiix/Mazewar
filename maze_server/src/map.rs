@@ -11,7 +11,17 @@ pub struct Map {
 }
 
 impl Map {
-    pub fn generate() -> Self {
+    pub fn generate(difficulty: u8) -> Self {
+        let (size, extra_deadends, name) = match difficulty {
+            1 => (8, 5, "Small Maze"),
+            2 => (12, 15, "Medium Maze"),
+            3 => (20, 50, "Large Maze"),
+            _ => (10, 10, "Default Maze"),
+        };
+
+        let width = size * 2 + 1;
+        let height = size * 2 + 1;
+        let mut grid = vec![vec!['#'; width]; height];
         let mut rng = rand::thread_rng();
         let choice = rng.gen_range(1..=3); // Choose map size
 

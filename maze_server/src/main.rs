@@ -8,6 +8,8 @@ mod map;
 use map::Map;
 use rand::Rng;
 
+const MAX_PLAYERS: usize = 20;
+
 #[derive(Debug)]
 struct Player {
     name: String,
@@ -21,6 +23,7 @@ struct Player {
 struct Game {
     players: HashMap<SocketAddr, Player>,
     map: Option<Map>,
+    difficulty: Option<u8>,
 }
 
 fn find_spawn(map: &Map) -> (f32, f32) {
@@ -37,17 +40,17 @@ fn find_spawn(map: &Map) -> (f32, f32) {
 fn main() -> std::io::Result<()> {
     let socket = UdpSocket::bind("0.0.0.0:34254")?;
     socket.set_nonblocking(true)?;
-    println!("Server listening on 0.0.0.0:34254");
+    println!("✅ Server listening on 0.0.0.0:34254");
 
     let game = Arc::new(Mutex::new(Game {
         players: HashMap::new(),
         map: None,
+        difficulty: None,
     }));
 
     let socket_recv = socket.try_clone()?;
     let game_recv = Arc::clone(&game);
 
-    // === Receive Messages Thread ===
     thread::spawn(move || {
         let mut buf = [0u8; 1024];
 
@@ -62,12 +65,28 @@ fn main() -> std::io::Result<()> {
                     }
 
                     if msg.starts_with("Join:") {
-                        let name = msg.trim_start_matches("Join:").to_string();
-                        println!("{} joined as {}", src, name);
+                        let content = msg.trim_start_matches("Join:");
+                        let parts: Vec<&str> = content.split(':').collect();
+                        if parts.is_empty() {
+                            println!("[{}] ❌ Invalid join format", src);
+                            continue;
+                        }
+
+                        if game.players.len() >= MAX_PLAYERS {
+                            println!("[{}] ❌ Server full ({} players)", src, MAX_PLAYERS);
+                            let _ = socket_recv.send_to(b"ServerFull", src);
+                            continue;
+                        }
+
+                        let name = parts.get(0).unwrap_or(&"Unknown").to_string();
+                        let difficulty: u8 = parts.get(1).unwrap_or(&"1").parse().unwrap_or(1);
+
+                        println!("[{}] ✅ Join request from '{}' (difficulty {})", src, name, difficulty);
 
                         if game.map.is_none() {
-                            println!("Generating maze...");
-                            game.map = Some(Map::generate());
+                            println!("🧩 Generating maze...");
+                            game.map = Some(Map::generate(difficulty));
+                            game.difficulty = Some(difficulty);
                         }
 
                         let (x, y) = find_spawn(game.map.as_ref().unwrap());
@@ -80,6 +99,8 @@ fn main() -> std::io::Result<()> {
                             last_seen: Instant::now(),
                         });
 
+                        println!("👥 {} players connected", game.players.len());
+
                         let reply = format!("Welcome:{}", name);
                         let _ = socket_recv.send_to(reply.as_bytes(), src);
 
@@ -91,14 +112,21 @@ fn main() -> std::io::Result<()> {
                             let maze_text = lines.join("|");
                             let _ = socket_recv.send_to(maze_text.as_bytes(), src);
                         }
-                    } else if msg.starts_with("Move:") {
-                        // 💡 Fix: clone map info BEFORE mutable borrow
-                        let map_info = game.map.as_ref().map(|map| {
-                            (map.width, map.height, map.grid.clone())
-                        });
 
+                        let spawn_msg = format!("Spawn:{},{},0.0", x, y);
+                        let _ = socket_recv.send_to(spawn_msg.as_bytes(), src);
+                    }
+
+                    else if msg.starts_with("Move:") {
+                        let dir = msg.trim_start_matches("Move:");
+                        if !["UP", "DOWN", "LEFT", "RIGHT"].contains(&dir) {
+                            println!("[{}] ❌ Invalid move direction '{}'", src, dir);
+                            continue;
+                        }
+
+                        let map_info = game.map.as_ref().map(|map| (map.width, map.height, map.grid.clone()));
                         if let Some(player) = game.players.get_mut(&src) {
-                            let (dx, dy) = match msg.trim_start_matches("Move:") {
+                            let (dx, dy) = match dir {
                                 "UP" => (0.0, -1.0),
                                 "DOWN" => (0.0, 1.0),
                                 "LEFT" => (-1.0, 0.0),
@@ -115,30 +143,37 @@ fn main() -> std::io::Result<()> {
                                 if cy < height && cx < width && grid[cy][cx] == ' ' {
                                     player.x = new_x;
                                     player.y = new_y;
-                                    println!("{} moved to ({}, {})", player.name, new_x, new_y);
+                                    println!("[{}] 🚶 {} moved to ({:.1}, {:.1})", src, player.name, new_x, new_y);
                                 }
                             }
                         }
-                    } else if msg.starts_with("Rotate:") {
+                    }
+
+                    else if msg.starts_with("Rotate:") {
+                        let dir = msg.trim_start_matches("Rotate:");
+                        if !["LEFT", "RIGHT"].contains(&dir) {
+                            println!("[{}] ❌ Invalid rotation '{}'", src, dir);
+                            continue;
+                        }
+
                         if let Some(player) = game.players.get_mut(&src) {
-                            match msg.trim_start_matches("Rotate:") {
-                                "LEFT" => {
-                                    player.direction = (player.direction - 90.0).rem_euclid(360.0);
-                                }
-                                "RIGHT" => {
-                                    player.direction = (player.direction + 90.0).rem_euclid(360.0);
-                                }
+                            match dir {
+                                "LEFT" => player.direction = (player.direction - 90.0).rem_euclid(360.0),
+                                "RIGHT" => player.direction = (player.direction + 90.0).rem_euclid(360.0),
                                 _ => {}
                             }
-                            println!("{} rotated to {}°", player.name, player.direction);
+                            println!("[{}] 🔄 {} rotated to {}°", src, player.name, player.direction);
                         }
-                    } else if msg == "Shoot" {
+                    }
+
+                    else if msg == "Shoot" {
                         if let Some(shooter) = game.players.get(&src) {
                             let (sx, sy, dir) = (shooter.x, shooter.y, shooter.direction);
+                            println!("[{}] 🔫 {} fired", src, shooter.name);
+
                             for (addr, target) in game.players.iter() {
-                                if addr == &src {
-                                    continue;
-                                }
+                                if addr == &src { continue; }
+
                                 let dx = target.x - sx;
                                 let dy = target.y - sy;
                                 let hit = match dir as i32 {
@@ -150,7 +185,7 @@ fn main() -> std::io::Result<()> {
                                 };
 
                                 if hit {
-                                    println!("{} hit {}", shooter.name, target.name);
+                                    println!("🎯 {} hit {}", shooter.name, target.name);
                                     let msg = format!("Hit:{}", target.name);
                                     for addr in game.players.keys() {
                                         let _ = socket_recv.send_to(msg.as_bytes(), addr);
@@ -158,6 +193,12 @@ fn main() -> std::io::Result<()> {
                                     break;
                                 }
                             }
+                        }
+                    }
+
+                    else if msg == "Exit" {
+                        if let Some(p) = game.players.remove(&src) {
+                            println!("👋 {} exited manually", p.name);
                         }
                     }
                 }
@@ -171,18 +212,15 @@ fn main() -> std::io::Result<()> {
     loop {
         let mut game = game.lock().unwrap();
 
-        // Cleanup stale players
         let now = Instant::now();
         game.players.retain(|_addr, player| {
-            if now.duration_since(player.last_seen) > Duration::from_secs(60) {
-                println!("Disconnected: {}", player.name);
-                false
-            } else {
-                true
+            let active = now.duration_since(player.last_seen) <= Duration::from_secs(60);
+            if !active {
+                println!("❌ Disconnected: {}", player.name);
             }
+            active
         });
 
-        // Broadcast game state
         let mut update_msg = String::from("Update:");
         for player in game.players.values() {
             let entry = format!("{},{},{},{}|", player.name, player.x, player.y, player.direction);
