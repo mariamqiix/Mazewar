@@ -51,3 +51,9 @@ Bonus
 +Can you play against an A.I. player?
 
 +Does the game initialization include a history of hosts with aliases for easier reconnection?
+
+
+
+brew install sdl2 sdl2_ttf
+export LIBRARY_PATH="$(brew --prefix sdl2)/lib:$(brew --prefix sdl2_ttf)/lib"
+export CFLAGS="-I$(brew --prefix sdl2)/include -I$(brew --prefix sdl2_ttf)/include"

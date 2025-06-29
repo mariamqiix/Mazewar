@@ -28,7 +28,6 @@ pub fn render_scene(canvas: &mut Canvas<Window>, map: &GameMap, player: &Player)
         while dist < max_depth {
             let test_x = (px + ray_dir_x * dist) as i32;
             let test_y = (py + ray_dir_y * dist) as i32;
-
             if test_x < 0 || test_y < 0 || test_x >= map.width as i32 || test_y >= map.height as i32 {
                 break;
             }
@@ -38,20 +37,51 @@ pub fn render_scene(canvas: &mut Canvas<Window>, map: &GameMap, player: &Player)
                 break;
             }
 
-            dist += 0.05;
+            dist += 0.02;
         }
 
         if hit {
-            let wall_height = (screen_h as f32 / dist) as u32;
-            let shade = (255.0 / (1.0 + dist * dist * 0.1)).min(255.0) as u8;
-            let rect = Rect::new(
+            // Fish-eye correction with safe fallback
+            let corrected_dist: f32 = {
+                let value = dist * (ray_angle - pa).cos().abs();
+                if value < 0.0001 { 0.0001 } else { value }
+            };
+
+            // Wall height calculation
+            let wall_height: u32 = (screen_h as f32 / corrected_dist).round() as u32;
+
+            // Shading logic
+            let shade: u8 = ((255.0f32 / (1.0f32 + corrected_dist * corrected_dist * 0.1f32)).min(255.0f32)) as u8;
+
+            // Wall column
+            let wall_rect = Rect::new(
                 ray as i32,
-                (screen_h / 2 - wall_height / 2) as i32,
+                (screen_h / 2).saturating_sub(wall_height / 2) as i32,
                 1,
                 wall_height,
             );
             canvas.set_draw_color(Color::RGB(shade, shade, shade));
-            let _ = canvas.fill_rect(rect);
+            let _ = canvas.fill_rect(wall_rect);
+
+            // Optional ceiling (above wall)
+            let ceiling_rect = Rect::new(
+                ray as i32,
+                0,
+                1,
+                (screen_h / 2).saturating_sub(wall_height / 2),
+            );
+            canvas.set_draw_color(Color::RGB(30, 30, 30));
+            let _ = canvas.fill_rect(ceiling_rect);
+
+            // Optional floor (below wall)
+            let floor_rect = Rect::new(
+                ray as i32,
+                (screen_h / 2 + wall_height / 2) as i32,
+                1,
+                (screen_h as u32).saturating_sub(screen_h / 2 + wall_height / 2),
+            );
+            canvas.set_draw_color(Color::RGB(50, 50, 50));
+            let _ = canvas.fill_rect(floor_rect);
         }
     }
 }

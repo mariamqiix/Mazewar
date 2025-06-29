@@ -206,7 +206,7 @@ fn main() -> std::io::Result<()> {
             for p in game.players.values() {
                 update += &format!(
                     "{},{},{},{},{},{},{}|",
-                    p.name, p.x, p.y, p.direction.to_angle(), p.health, p.score, p.kills
+                    p.name.trim(), p.x, p.y, p.direction.to_angle(), p.health, p.score, p.kills
                 );
             }
             update.pop(); // remove last '|'

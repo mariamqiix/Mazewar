@@ -18,10 +18,10 @@ impl GameMap {
         false
     }
 
-    /// Debug-print the grid to console
-    pub fn print(&self) {
-        for line in &self.grid {
-            println!("{}", line);
-        }
-    }
+    // Debug-print the grid to console
+    // pub fn print(&self) {
+    //     for line in &self.grid {
+    //         println!("{}", line);
+    //     }
+    // }
 }
