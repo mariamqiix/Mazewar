@@ -34,7 +34,7 @@ fn parse_server_message(msg: &str, _: &str) -> Option<(GameMap, Vec<Player>)> {
             }
             grid = parts.map(|s| s.to_string()).collect();
         } else if let Some(data) = line.strip_prefix("Update:") {
-            //println!("[Received Update] -> {}", line); // Debug print
+            println!("[Received Update] -> {}", line); // Debug print
             for entry in data.split(';') {
                 let parts: Vec<&str> = entry.split(',').collect();
                 if parts.len() >= 5 {
