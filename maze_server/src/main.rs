@@ -1,24 +1,21 @@
-// optimized_server_main.rs
 use std::net::{UdpSocket, SocketAddr};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 mod game;
 use game::map::Map;
 use game::player::{Player, Direction};
 
 const MAX_PLAYERS: usize = 20;
-const TICK_RATE: Duration = Duration::from_millis(16); // ~60 fps
-const CLEANUP_INTERVAL: Duration = Duration::from_secs(60);
+const TICK_RATE: Duration = Duration::from_millis(16);
 
 #[derive(Debug, Clone)]
 struct Game {
     players: HashMap<SocketAddr, Player>,
     map: Option<Map>,
     difficulty: Option<u8>,
-    dirty: HashSet<SocketAddr>,
 }
 
 fn main() -> std::io::Result<()> {
@@ -30,7 +27,6 @@ fn main() -> std::io::Result<()> {
         players: HashMap::new(),
         map: None,
         difficulty: None,
-        dirty: HashSet::new(),
     }));
 
     let socket_recv = socket.try_clone()?;
@@ -50,42 +46,31 @@ fn main() -> std::io::Result<()> {
         }
     });
 
-    let mut last_tick = Instant::now();
+    // Game loop without inactivity cleanup
     loop {
-        let now = Instant::now();
-        if now.duration_since(last_tick) >= TICK_RATE {
-            let mut game = game.lock().unwrap();
-            game.players.retain(|_, p| p.last_seen.elapsed() <= CLEANUP_INTERVAL);
+        thread::sleep(TICK_RATE);
+    }
+}
 
-            if !game.dirty.is_empty() {
-                let update: String = format!(
-                    "Update:{}",
-                    game.players.values().map(|p| {
-                        format!(
-                            "{},{},{},{},{},{},{}",
-                            p.name.trim(), p.x, p.y, p.direction.to_angle(), p.health, p.score, p.kills
-                        )
-                    }).collect::<Vec<_>>().join("|")
-                );
+fn broadcast_update_except(socket: &UdpSocket, game: &Game, exclude: SocketAddr) {
+    let update = format!(
+        "Update:{}",
+        game.players.values().map(|p| {
+            format!(
+                "{},{},{},{},{},{},{}",
+                p.name.trim(), p.x, p.y, p.direction.to_angle(), p.health, p.score, p.kills
+            )
+        }).collect::<Vec<_>>().join("|")
+    );
 
-                for addr in &game.dirty {
-                    let _ = socket.send_to(update.as_bytes(), addr);
-                }
-
-                println!("📡 Broadcast update to {} dirty player(s)", game.dirty.len());
-                game.dirty.clear();
-            }
-
-            last_tick = now;
+    for addr in game.players.keys() {
+        if *addr != exclude {
+            let _ = socket.send_to(update.as_bytes(), addr);
         }
     }
 }
 
 fn handle_message(socket: &UdpSocket, game: &mut Game, src: &SocketAddr, msg: &str) {
-    if let Some(player) = game.players.get_mut(src) {
-        player.last_seen = Instant::now();
-    }
-
     match msg {
         m if m.starts_with("Join:") => {
             let parts: Vec<&str> = m.trim_start_matches("Join:").split(':').collect();
@@ -115,11 +100,12 @@ fn handle_message(socket: &UdpSocket, game: &mut Game, src: &SocketAddr, msg: &s
             let spawn = format!("Spawn:{},{},{}", player.x, player.y, player.direction.to_angle());
 
             game.players.insert(*src, player.clone());
-            game.dirty.insert(*src);
 
             let _ = socket.send_to(format!("Welcome:{}", name).as_bytes(), src);
             let _ = socket.send_to(maze_data.as_bytes(), src);
             let _ = socket.send_to(spawn.as_bytes(), src);
+
+            broadcast_update_except(socket, game, *src);
         }
         m if m.starts_with("Move:") => {
             if let Some(dir) = match m.trim_start_matches("Move:") {
@@ -132,7 +118,7 @@ fn handle_message(socket: &UdpSocket, game: &mut Game, src: &SocketAddr, msg: &s
                 if let Some(map) = game.map.as_ref().cloned() {
                     if let Some(p) = game.players.get_mut(src) {
                         p.move_player(dir, &map);
-                        game.dirty.insert(*src);
+                        broadcast_update_except(socket, game, *src);
                     }
                 }
             }
@@ -144,7 +130,7 @@ fn handle_message(socket: &UdpSocket, game: &mut Game, src: &SocketAddr, msg: &s
                     "RIGHT" => p.direction = p.direction.rotate_right(),
                     _ => {}
                 }
-                game.dirty.insert(*src);
+                broadcast_update_except(socket, game, *src);
             }
         }
         "Shoot" => {
@@ -174,12 +160,11 @@ fn handle_message(socket: &UdpSocket, game: &mut Game, src: &SocketAddr, msg: &s
                             }
                             let msg = format!("Hit:{}", target.name);
                             let _ = socket.send_to(msg.as_bytes(), &addr);
-                            game.dirty.insert(addr);
                         }
                         if let Some(s) = game.players.get_mut(src) {
                             s.add_kill();
-                            game.dirty.insert(*src);
                         }
+                        broadcast_update_except(socket, game, *src);
                         break;
                     }
                 }
@@ -187,7 +172,7 @@ fn handle_message(socket: &UdpSocket, game: &mut Game, src: &SocketAddr, msg: &s
         }
         "Exit" => {
             game.players.remove(src);
-            game.dirty.remove(src);
+            broadcast_update_except(socket, game, *src);
         }
         _ => {}
     }
