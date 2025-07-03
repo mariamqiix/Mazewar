@@ -3,8 +3,8 @@ mod game;
 use game::map::GameMap;
 use game::player::Player;
 use game::raycaster;
-use std::net::UdpSocket;
 use std::io::{self, Write};
+use std::net::UdpSocket;
 use std::time::{Duration, Instant};
 
 use sdl2::event::Event;
@@ -12,9 +12,9 @@ use sdl2::keyboard::Keycode;
 use sdl2::pixels::Color;
 use sdl2::rect::Rect;
 use sdl2::render::TextureCreator;
+use sdl2::render::TextureQuery;
 use sdl2::ttf::Font;
 use sdl2::video::WindowContext;
-use sdl2::render::TextureQuery;
 
 fn parse_server_message(msg: &str, _: &str) -> Option<(GameMap, Vec<Player>)> {
     let mut width = 0;
@@ -23,6 +23,7 @@ fn parse_server_message(msg: &str, _: &str) -> Option<(GameMap, Vec<Player>)> {
     let mut players: Vec<Player> = Vec::new();
 
     for line in msg.lines() {
+        println!("[Received] -> {}", line); // Debug print
         if let Some(raw) = line.strip_prefix("Maze:") {
             let mut parts = raw.split('|');
             if let Some(dim) = parts.next() {
@@ -35,14 +36,39 @@ fn parse_server_message(msg: &str, _: &str) -> Option<(GameMap, Vec<Player>)> {
             grid = parts.map(|s| s.to_string()).collect();
         } else if let Some(data) = line.strip_prefix("Update:") {
             println!("[Received Update] -> {}", line); // Debug print
+            for entry in data.split(':') {
+                let parts: Vec<&str> = entry.split(',').collect();
+                if parts.len() >= 5 {
+                    let name = parts[0].trim().to_string();
+                    let x = parts[1].parse().unwrap_or(0.0);
+                    let y = parts[2].parse().unwrap_or(0.0);
+                    let rotation = parts[3].parse().unwrap_or(0.0);
+                    let health = parts[4].parse().unwrap_or(100);
+                    print!(
+                        "[Update] Player: {}, X: {:.2}, Y: {:.2}, Rotation: {:.2}, Health: {}\n",
+                        name, x, y, rotation, health
+                    ); // Debug print
+
+                    players.push(Player {
+                        name,
+                        x,
+                        y,
+                        rotation,
+                        health,
+                        alive: true,
+                    });
+                }
+            }
+        } else if let Some(data) = line.strip_prefix("Spawn:") {
+            println!("[Received Spawn] -> {}", line); // Debug print
             for entry in data.split(';') {
                 let parts: Vec<&str> = entry.split(',').collect();
                 if parts.len() >= 5 {
-                    let name = parts[0].trim().to_string();  // ← Trim it here!
-                    let x = parts[1].parse().unwrap_or(0.0);         // 28
-                    let y = parts[2].parse().unwrap_or(0.0);         // 17
-                    let rotation = parts[3].parse().unwrap_or(0.0);  // 90
-                    let health = parts[4].parse().unwrap_or(100);    // 100
+                    let name = parts[0].trim().to_string();
+                    let x = parts[1].parse().unwrap_or(0.0);
+                    let y = parts[2].parse().unwrap_or(0.0);
+                    let rotation = parts[3].parse().unwrap_or(0.0);
+                    let health = parts[4].parse().unwrap_or(100);
 
                     players.push(Player {
                         name,
@@ -56,11 +82,28 @@ fn parse_server_message(msg: &str, _: &str) -> Option<(GameMap, Vec<Player>)> {
             }
         }
     }
+    for p in &players {
+        println!("-> Player from server: '{}'", p.name);
+    }
 
     if !grid.is_empty() && width > 0 && height > 0 {
-        Some((GameMap { width, height, grid }, players))
+        Some((
+            GameMap {
+                width,
+                height,
+                grid,
+            },
+            players,
+        ))
     } else if !players.is_empty() {
-        Some((GameMap { width: 0, height: 0, grid: vec![] }, players))
+        Some((
+            GameMap {
+                width: 0,
+                height: 0,
+                grid: vec![],
+            },
+            players,
+        ))
     } else {
         None
     }
@@ -92,7 +135,11 @@ fn main() -> Result<(), String> {
     let sdl_context = sdl2::init()?;
     let video = sdl_context.video()?;
     let ttf_context = sdl2::ttf::init().map_err(|e| e.to_string())?;
-    let window = video.window("Maze FPS", 800, 600).position_centered().build().unwrap();
+    let window = video
+        .window("Maze FPS", 800, 600)
+        .position_centered()
+        .build()
+        .unwrap();
     let mut canvas = window.into_canvas().build().unwrap();
     let texture_creator: TextureCreator<WindowContext> = canvas.texture_creator();
 
@@ -111,7 +158,9 @@ fn main() -> Result<(), String> {
         for event in event_pump.poll_iter() {
             match event {
                 Event::Quit { .. } => break 'running,
-                Event::KeyDown { keycode: Some(key), .. } => {
+                Event::KeyDown {
+                    keycode: Some(key), ..
+                } => {
                     if let Some(dir) = match key {
                         Keycode::W => Some("Move:UP"),
                         Keycode::S => Some("Move:DOWN"),
@@ -121,9 +170,28 @@ fn main() -> Result<(), String> {
                         Keycode::E => Some("Rotate:RIGHT"),
                         Keycode::Space => Some("Shoot"),
                         _ => None,
+                        // } {
+
+                        //     print!("Sending: {}", dir);
+                        //     let msg = format!("{}", dir); // Case-sensitive!
+                        //     socket.send(msg.as_bytes()).ok();
+                        // }
                     } {
-                        let msg = format!("{}", dir);  // Case-sensitive!
-                        socket.send(msg.as_bytes()).ok();
+                        for p in &mut players {
+                            if p.name == username {
+                                if let Some(ref current_map) = map {
+                                    if p.update(dir, current_map) {
+                                        // Include x, y, and rotation in the message
+                                        let msg = format!(
+                                            "{}:{:.2}:{:.2}:{:.2}",
+                                            dir, p.x, p.y, p.rotation
+                                        );
+                                        socket.send(msg.as_bytes()).ok();
+                                        println!("Sent: {}", msg);
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
                 _ => {}
@@ -140,6 +208,9 @@ fn main() -> Result<(), String> {
                     map = Some(new_map); // Update only if a new maze is received
                 }
                 players = new_players; // Always update players
+                for p in &players {
+                    println!("-> Player from server: '{}'", p.name);
+                }
             }
         }
 
@@ -163,20 +234,23 @@ fn main() -> Result<(), String> {
             // }
             // println!("-> Looking for player: '{}'", username);
 
-                if let Some(player) = players.iter().find(|p| p.name.trim().eq_ignore_ascii_case(&username)) {
-                    raycaster::render_scene(&mut canvas, m, player);
-                }
-            
-            // Draw Players
-            for p in &players {
-                canvas.set_draw_color(if p.name == username {
-                    Color::RGB(0, 255, 0)
-                } else {
-                    Color::RGB(255, 0, 0)
-                });
-                let rect = Rect::new((p.x * 20.0) as i32, (p.y * 20.0) as i32, 20, 20);
-                canvas.fill_rect(rect).ok();
+            if let Some(player) = players
+                .iter()
+                .find(|p| p.name.trim().eq_ignore_ascii_case(&username))
+            {
+                raycaster::render_scene(&mut canvas, m, player, players.clone());
             }
+
+            // // Draw Players
+            // for p in &players {
+            //     canvas.set_draw_color(if p.name == username {
+            //         Color::RGB(0, 255, 0)
+            //     } else {
+            //         Color::RGB(255, 0, 0)
+            //     });
+            //     let rect = Rect::new((p.x * 20.0) as i32, (p.y * 20.0) as i32, 20, 20);
+            //     canvas.fill_rect(rect).ok();
+            // }
 
             // Draw MiniMap
             let mini_size = 200;
@@ -186,7 +260,14 @@ fn main() -> Result<(), String> {
             let cell_h = mini_size as f32 / m.height as f32;
 
             canvas.set_draw_color(Color::RGB(20, 20, 20));
-            canvas.fill_rect(Rect::new(offset_x as i32, offset_y as i32, mini_size, mini_size)).ok();
+            canvas
+                .fill_rect(Rect::new(
+                    offset_x as i32,
+                    offset_y as i32,
+                    mini_size,
+                    mini_size,
+                ))
+                .ok();
 
             for (y, row) in m.grid.iter().enumerate() {
                 for (x, ch) in row.chars().enumerate() {

@@ -97,14 +97,10 @@ impl Player {
         }
     }
 
-    pub fn move_player(&mut self, dir: Direction, map: &Map) {
-        match dir {
-            Direction::Up if self.y > 0 && map.grid[self.y - 1][self.x] == ' ' => self.y -= 1,
-            Direction::Down if self.y + 1 < map.height && map.grid[self.y + 1][self.x] == ' ' => self.y += 1,
-            Direction::Left if self.x > 0 && map.grid[self.y][self.x - 1] == ' ' => self.x -= 1,
-            Direction::Right if self.x + 1 < map.width && map.grid[self.y][self.x + 1] == ' ' => self.x += 1,
-            _ => {}
-        }
+
+    pub fn move_player(&mut self, x: f32, y: f32, dir: Direction) {
+        self.x = x as usize;
+        self.y = y as usize;
         self.direction = dir;
     }
 

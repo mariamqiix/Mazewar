@@ -1,12 +1,12 @@
-use std::net::{UdpSocket, SocketAddr};
 use std::collections::{HashMap, HashSet};
+use std::net::{SocketAddr, UdpSocket};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
 mod game;
 use game::map::Map;
-use game::player::{Player, Direction};
+use game::player::{Direction, Player};
 
 const MAX_PLAYERS: usize = 20;
 const TICK_RATE: Duration = Duration::from_millis(16);
@@ -37,6 +37,7 @@ fn main() -> std::io::Result<()> {
         loop {
             while let Ok((amt, src)) = socket_recv.recv_from(&mut buf) {
                 if let Ok(msg) = std::str::from_utf8(&buf[..amt]) {
+                    println!("[Received] {}: {}", src, msg); // Debug print
                     let msg = msg.trim().to_string();
                     let mut game = game_recv.lock().unwrap();
                     handle_message(&socket_recv, &mut game, &src, &msg);
@@ -55,12 +56,22 @@ fn main() -> std::io::Result<()> {
 fn broadcast_update_except(socket: &UdpSocket, game: &Game, exclude: SocketAddr) {
     let update = format!(
         "Update:{}",
-        game.players.values().map(|p| {
-            format!(
-                "{},{},{},{},{},{},{}",
-                p.name.trim(), p.x, p.y, p.direction.to_angle(), p.health, p.score, p.kills
-            )
-        }).collect::<Vec<_>>().join("|")
+        game.players
+            .values()
+            .map(|p| {
+                format!(
+                    "{},{},{},{},{},{},{}",
+                    p.name.trim(),
+                    p.x,
+                    p.y,
+                    p.direction.to_angle(),
+                    p.health,
+                    p.score,
+                    p.kills
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(":")
     );
 
     for addr in game.players.keys() {
@@ -69,6 +80,38 @@ fn broadcast_update_except(socket: &UdpSocket, game: &Game, exclude: SocketAddr)
         }
     }
 }
+
+// fn broadcast_update_except(socket: &UdpSocket, game: &Game, exclude: SocketAddr) {
+//     for (addr, _) in &game.players {
+//         if *addr == exclude {
+//             continue;
+//         }
+
+//         // Format player update string, excluding this specific addr
+//         let update = format!(
+//             "Update:{}",
+//             game.players
+//                 .iter()
+//                 .filter(|(other_addr, _)| *other_addr != addr) // exclude this player
+//                 .map(|(_, p)| {
+//                     format!(
+//                         "{},{},{},{},{},{},{}",
+//                         p.name.trim(),
+//                         p.x,
+//                         p.y,
+//                         p.direction.to_angle(),
+//                         p.health,
+//                         p.score,
+//                         p.kills
+//                     )
+//                 })
+//                 .collect::<Vec<_>>()
+//                 .join(":")
+//         );
+
+//         let _ = socket.send_to(update.as_bytes(), addr);
+//     }
+// }
 
 fn handle_message(socket: &UdpSocket, game: &mut Game, src: &SocketAddr, msg: &str) {
     match msg {
@@ -88,7 +131,8 @@ fn handle_message(socket: &UdpSocket, game: &mut Game, src: &SocketAddr, msg: &s
             }
 
             let map = game.map.as_ref().unwrap();
-            let taken: HashSet<(usize, usize)> = game.players.values().map(|p| (p.x, p.y)).collect();
+            let taken: HashSet<(usize, usize)> =
+                game.players.values().map(|p| (p.x, p.y)).collect();
             let player = Player::new(&name, &src.to_string(), map, &taken);
 
             let mut maze_data = format!("Maze:{},{}", map.width, map.height);
@@ -97,7 +141,13 @@ fn handle_message(socket: &UdpSocket, game: &mut Game, src: &SocketAddr, msg: &s
                 maze_data.push_str(&row.iter().collect::<String>());
             }
 
-            let spawn = format!("Spawn:{},{},{}", player.x, player.y, player.direction.to_angle());
+            let spawn = format!(
+                "Spawn:{},{},{},{},100",
+                player.name,
+                player.x,
+                player.y,
+                player.direction.to_angle()
+            );
 
             game.players.insert(*src, player.clone());
 
@@ -107,20 +157,49 @@ fn handle_message(socket: &UdpSocket, game: &mut Game, src: &SocketAddr, msg: &s
 
             broadcast_update_except(socket, game, *src);
         }
+        // m if m.starts_with("Move:") => {
+        //     if let Some(dir) = match m.trim_start_matches("Move:") {
+        //         "UP" => Some(Direction::Up),
+        //         "DOWN" => Some(Direction::Down),
+        //         "LEFT" => Some(Direction::Left),
+        //         "RIGHT" => Some(Direction::Right),
+        //         _ => None,
+        //     } {
+        //         if let Some(map) = game.map.as_ref().cloned() {
+        //             if let Some(p) = game.players.get_mut(src) {
+        //                 p.move_player(dir, &map);
+        //                 broadcast_update_except(socket, game, *src);
+        //             }
+        //         }
+        //     }
+        // }
         m if m.starts_with("Move:") => {
-            if let Some(dir) = match m.trim_start_matches("Move:") {
-                "UP" => Some(Direction::Up),
-                "DOWN" => Some(Direction::Down),
-                "LEFT" => Some(Direction::Left),
-                "RIGHT" => Some(Direction::Right),
-                _ => None,
-            } {
-                if let Some(map) = game.map.as_ref().cloned() {
-                    if let Some(p) = game.players.get_mut(src) {
-                        p.move_player(dir, &map);
+            let parts: Vec<&str> = m.trim_start_matches("Move:").split(':').collect();
+
+            if parts.len() == 4 {
+                let dir_str = parts[0];
+                let x = parts[1].parse::<f32>().unwrap_or(-1.0);
+                let y = parts[2].parse::<f32>().unwrap_or(-1.0);
+                let rotation = parts[3].parse::<f32>().unwrap_or(0.0);
+
+                let dir = match dir_str {
+                    "UP" => Some(Direction::Up),
+                    "DOWN" => Some(Direction::Down),
+                    "LEFT" => Some(Direction::Left),
+                    "RIGHT" => Some(Direction::Right),
+                    _ => None,
+                };
+
+                if let Some(dir) = dir {
+                    if let Some(p) = game.players.get_mut(&src) {
+                        p.move_player(x, y, dir);
                         broadcast_update_except(socket, game, *src);
                     }
+                } else {
+                    println!("⚠️ Invalid move direction from {}: {}", src, m);
                 }
+            } else {
+                println!("⚠️ Malformed move message from {}: {}", src, m);
             }
         }
         m if m.starts_with("Rotate:") => {
@@ -139,7 +218,9 @@ fn handle_message(socket: &UdpSocket, game: &mut Game, src: &SocketAddr, msg: &s
 
             if let Some(shooter) = shooter {
                 for addr in keys {
-                    if addr == *src { continue; }
+                    if addr == *src {
+                        continue;
+                    }
 
                     let hit = if let Some(target) = game.players.get(&addr) {
                         let dx = target.x as isize - shooter.x as isize;
@@ -150,7 +231,9 @@ fn handle_message(socket: &UdpSocket, game: &mut Game, src: &SocketAddr, msg: &s
                             Direction::Left => dy == 0 && dx < 0 && dx >= -5,
                             Direction::Right => dy == 0 && dx > 0 && dx <= 5,
                         }
-                    } else { false };
+                    } else {
+                        false
+                    };
 
                     if hit {
                         if let Some(target) = game.players.get_mut(&addr) {
