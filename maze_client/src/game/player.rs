@@ -7,6 +7,7 @@ pub struct Player {
     pub rotation: f32,
     pub health: u32,
     pub alive: bool,
+    pub is_shooting: bool, // <-- New field
 }
 
 // impl Player {
@@ -121,18 +122,17 @@ pub struct Player {
 //     }
 // }
 
-
-
 impl Player {
-    pub fn update(&mut self, command: &str, map: &GameMap ) -> bool {
+    pub fn update(&mut self, command: &str, map: &mut GameMap) -> bool {
         let move_speed = 0.1;
         let rotate_speed = 5.0_f32.to_radians();
 
         let is_walkable = |x: isize, y: isize| -> bool {
-            x >= 0 && y >= 0
+            x >= 0
+                && y >= 0
                 && y < map.grid.len() as isize
                 && x < map.grid[y as usize].len() as isize
-                && map.grid[y as usize].chars().nth(x as usize) == Some(' ')
+                && (map.grid[y as usize].chars().nth(x as usize) == Some(' ') || map.grid[y as usize].chars().nth(x as usize) == Some('F'))
         };
 
         match command {
@@ -189,13 +189,55 @@ impl Player {
                 }
             }
             "Shoot" => {
-                println!("{} shot!", self.name);
+                self.shoot(map);
+                self.is_shooting = true; // Set shooting state
             }
             _ => {
                 println!("Unknown command: {}", command);
             }
         }
 
-        false // Only return true if movement was successful
+        false
+    }
+
+    fn shoot(&self, map: &mut GameMap) {
+        let max_length = 5; // Fire line length
+        let step = 1.0;
+
+        // Flip the direction by negating the cosine and sine
+        let dir_x = -self.rotation.cos();
+        let dir_y = -self.rotation.sin();
+
+        for i in 1..=max_length {
+            let ray_x = self.x + dir_x * step * (i as f32);
+            let ray_y = self.y + dir_y * step * (i as f32);
+
+            let grid_x = ray_x.round() as isize;
+            let grid_y = ray_y.round() as isize;
+
+            if grid_y < 0
+                || grid_y >= map.grid.len() as isize
+                || grid_x < 0
+                || grid_x >= map.grid[grid_y as usize].len() as isize
+            {
+                break;
+            }
+
+            if map.grid[grid_y as usize].chars().nth(grid_x as usize) != Some(' ') {
+                break;
+            }
+
+            let row = &mut map.grid[grid_y as usize];
+            let mut chars: Vec<char> = row.chars().collect();
+            chars[grid_x as usize] = 'F';
+            map.grid[grid_y as usize] = chars.into_iter().collect();
+
+            println!("{} shot fire at ({}, {})", self.name, grid_x, grid_y);
+        }
+
+        // Optional: print the map
+        for row in &map.grid {
+            println!("{}", row);
+        }
     }
 }

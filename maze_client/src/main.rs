@@ -56,6 +56,7 @@ fn parse_server_message(msg: &str, _: &str) -> Option<(GameMap, Vec<Player>)> {
                         rotation,
                         health,
                         alive: true,
+                        is_shooting: false,
                     });
                 }
             }
@@ -69,7 +70,10 @@ fn parse_server_message(msg: &str, _: &str) -> Option<(GameMap, Vec<Player>)> {
                     let y = parts[2].parse().unwrap_or(0.0);
                     let rotation = parts[3].parse().unwrap_or(0.0);
                     let health = parts[4].parse().unwrap_or(100);
-
+                    println!(
+                        "[Spawn] Player: {}, X: {:.2}, Y: {:.2}, Rotation: {:.2}, Health: {}\n",
+                        name, x, y, rotation, health
+                    ); // Debug print
                     players.push(Player {
                         name,
                         x,
@@ -77,6 +81,7 @@ fn parse_server_message(msg: &str, _: &str) -> Option<(GameMap, Vec<Player>)> {
                         rotation,
                         health,
                         alive: true,
+                        is_shooting: false,
                     });
                 }
             }
@@ -170,18 +175,11 @@ fn main() -> Result<(), String> {
                         Keycode::E => Some("Rotate:RIGHT"),
                         Keycode::Space => Some("Shoot"),
                         _ => None,
-                        // } {
-
-                        //     print!("Sending: {}", dir);
-                        //     let msg = format!("{}", dir); // Case-sensitive!
-                        //     socket.send(msg.as_bytes()).ok();
-                        // }
                     } {
-                        for p in &mut players {
-                            if p.name == username {
-                                if let Some(ref current_map) = map {
+                        if let Some(ref mut current_map) = map {
+                            for p in &mut players {
+                                if p.name == username {
                                     if p.update(dir, current_map) {
-                                        // Include x, y, and rotation in the message
                                         let msg = format!(
                                             "{}:{:.2}:{:.2}:{:.2}",
                                             dir, p.x, p.y, p.rotation
