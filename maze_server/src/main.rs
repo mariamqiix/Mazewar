@@ -3,6 +3,7 @@ use std::net::{SocketAddr, UdpSocket};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
+use std::io::ErrorKind; 
 
 mod game;
 use game::map::Map;
@@ -10,6 +11,7 @@ use game::player::{Direction, Player};
 
 const MAX_PLAYERS: usize = 20;
 const TICK_RATE: Duration = Duration::from_millis(16);
+const SERVER_ADDRESS: &str = "0.0.0.0:34254"; // Use a constant for the server address
 
 #[derive(Debug, Clone)]
 struct Game {
@@ -18,10 +20,35 @@ struct Game {
     difficulty: Option<u8>,
 }
 
+impl Game {
+    // Resets the game state
+    fn reset(&mut self) {
+        println!("🔄 All players left. Resetting game state.");
+        self.players.clear();
+        self.map = None;
+        self.difficulty = None;
+    }
+}
+
 fn main() -> std::io::Result<()> {
-    let socket = UdpSocket::bind("0.0.0.0:34254")?;
+    let socket = match UdpSocket::bind(SERVER_ADDRESS) {
+        Ok(s) => {
+            println!("✅ Server listening on {}", SERVER_ADDRESS);
+            s
+        }
+        Err(e) => {
+            eprintln!("❌ Error binding to {}: {}", SERVER_ADDRESS, e);
+            // Provide specific guidance for common errors
+            if e.kind() == ErrorKind::AddrInUse {
+                eprintln!("💡 The address is already in use. Another instance of the server might be running, or another application is using port 34254.");
+                eprintln!("   Please close the conflicting application or try a different port.");
+            } else if e.kind() == ErrorKind::PermissionDenied {
+                eprintln!("💡 Permission denied. You might need elevated privileges (e.g., run as administrator/root) to bind to this address/port.");
+            }
+            return Err(e); // Propagate the error to exit the program
+        }
+    };
     socket.set_nonblocking(true)?;
-    println!("✅ Server listening on 0.0.0.0:34254");
 
     let game = Arc::new(Mutex::new(Game {
         players: HashMap::new(),
@@ -35,21 +62,60 @@ fn main() -> std::io::Result<()> {
     thread::spawn(move || {
         let mut buf = [0u8; 1024];
         loop {
-            while let Ok((amt, src)) = socket_recv.recv_from(&mut buf) {
-                if let Ok(msg) = std::str::from_utf8(&buf[..amt]) {
-                    println!("[Received] {}: {}", src, msg); // Debug print
-                    let msg = msg.trim().to_string();
-                    let mut game = game_recv.lock().unwrap();
-                    handle_message(&socket_recv, &mut game, &src, &msg);
+            // Use recv_from in a loop to process all available messages
+            // before sleeping. This is good for bursty traffic.
+            match socket_recv.recv_from(&mut buf) {
+                Ok((amt, src)) => {
+                    if let Ok(msg) = std::str::from_utf8(&buf[..amt]) {
+                        println!("[Received] {}: {}", src, msg);
+                        let msg = msg.trim().to_string();
+                        let mut game = game_recv.lock().unwrap(); // Lock the game state
+                        handle_message(&socket_recv, &mut game, &src, &msg);
+                    } else {
+                        eprintln!("⚠️ Received non-UTF8 message from {}", src);
+                    }
+                }
+                Err(ref e) if e.kind() == ErrorKind::WouldBlock => {
+                    // No data available, sleep for a bit to prevent busy-waiting
+                    thread::sleep(Duration::from_micros(500));
+                }
+                Err(e) => {
+                    // Other errors during receive (e.g., connection reset by peer)
+                    eprintln!("❌ Error receiving from socket: {}", e);
+                    // This error might indicate a client disconnected forcefully
+                    // For UDP, we typically rely on client-sent "Exit" or timeouts
+                    // However, you could check for specific error kinds related to closed connections
+                    // and try to remove the client if possible, but UDP usually doesn't give this info.
                 }
             }
-            thread::sleep(Duration::from_micros(500));
         }
     });
 
-    // Game loop without inactivity cleanup
+    // Game loop that can also handle potential inactivity cleanup (if implemented later)
     loop {
+        // Here you would typically process game logic,
+        // send periodic updates, and potentially check for player inactivity.
+        // For now, it just sleeps to keep the main thread alive.
         thread::sleep(TICK_RATE);
+
+        // Example of a minimal game loop action:
+        let mut game = game.lock().unwrap();
+        // You could add periodic broadcasts here, or update game state
+        // based on queued inputs from the receive thread.
+        // For this example, we'll keep it simple as the handle_message
+        // already broadcasts on specific events.
+
+        // Check for game reset condition
+        if game.players.is_empty() && game.map.is_some() { // Only reset if a map was generated
+            game.reset();
+        } else if game.players.len() == 1 {
+            // One player remaining, declare winner (assuming a last-man-standing game)
+            if let Some((_, winner_player)) = game.players.iter().next() {
+                println!("🏆 Player '{}' is the winner! Game will reset soon.", winner_player.name);
+                // You might want to send a specific "Win" message to the client here
+                // For simplicity, we'll just log and let the game reset when they leave.
+            }
+        }
     }
 }
 
@@ -76,61 +142,68 @@ fn broadcast_update_except(socket: &UdpSocket, game: &Game, exclude: SocketAddr)
 
     for addr in game.players.keys() {
         if *addr != exclude {
-            let _ = socket.send_to(update.as_bytes(), addr);
+            // Log errors if sending fails for a specific client
+            if let Err(e) = socket.send_to(update.as_bytes(), addr) {
+                eprintln!("❌ Error sending update to {}: {}", addr, e);
+            }
         }
     }
 }
-
-// fn broadcast_update_except(socket: &UdpSocket, game: &Game, exclude: SocketAddr) {
-//     for (addr, _) in &game.players {
-//         if *addr == exclude {
-//             continue;
-//         }
-
-//         // Format player update string, excluding this specific addr
-//         let update = format!(
-//             "Update:{}",
-//             game.players
-//                 .iter()
-//                 .filter(|(other_addr, _)| *other_addr != addr) // exclude this player
-//                 .map(|(_, p)| {
-//                     format!(
-//                         "{},{},{},{},{},{},{}",
-//                         p.name.trim(),
-//                         p.x,
-//                         p.y,
-//                         p.direction.to_angle(),
-//                         p.health,
-//                         p.score,
-//                         p.kills
-//                     )
-//                 })
-//                 .collect::<Vec<_>>()
-//                 .join(":")
-//         );
-
-//         let _ = socket.send_to(update.as_bytes(), addr);
-//     }
-// }
 
 fn handle_message(socket: &UdpSocket, game: &mut Game, src: &SocketAddr, msg: &str) {
     match msg {
         m if m.starts_with("Join:") => {
             let parts: Vec<&str> = m.trim_start_matches("Join:").split(':').collect();
-            let name = parts.get(0).unwrap_or(&"Player").to_string();
-            let difficulty = parts.get(1).unwrap_or(&"1").parse().unwrap_or(1);
+            let name = parts.get(0).unwrap_or(&"").to_string(); // Default to empty string for name validation
+            let requested_difficulty_str = parts.get(1).unwrap_or(&"1");
+            let requested_difficulty = requested_difficulty_str.parse().unwrap_or(1);
+
+
+            // 1. Validate username uniqueness
+            if name.is_empty() || game.players.values().any(|p| p.name == name) {
+                let error_msg = if name.is_empty() {
+                    "Error:UsernameEmpty".to_string()
+                } else {
+                    format!("Error:UsernameTaken:{}", name)
+                };
+                println!("🚫 {}: {} - Sending error message.", src, error_msg);
+                if let Err(e) = socket.send_to(error_msg.as_bytes(), src) {
+                    eprintln!("❌ Error sending username error to {}: {}", src, e);
+                }
+                return; // Do not process join further
+            }
 
             if game.players.len() >= MAX_PLAYERS {
-                let _ = socket.send_to(b"ServerFull", src);
+                println!("🚫 Server full. Denying join request from {}.", src);
+                if let Err(e) = socket.send_to(b"ServerFull", src) {
+                    eprintln!("❌ Error sending 'ServerFull' to {}: {}", src, e);
+                }
                 return;
             }
 
-            if game.map.is_none() {
-                game.map = Some(Map::generate(difficulty));
-                game.difficulty = Some(difficulty);
-            }
+            // If a player is re-joining with the same IP but a new name (or after disconnect),
+            // ensure old entry is removed. This might be needed if the client disconnects without "Exit".
+            // A more robust solution would involve inactivity timeouts.
+            game.players.remove(src);
 
-            let map = game.map.as_ref().unwrap();
+
+            // Determine map generation:
+            // If no map exists, this is the first player. Use their requested difficulty.
+            // If a map already exists, use its established difficulty for all new players.
+            let current_difficulty_to_use = if game.map.is_none() {
+                // First player joining, use their requested difficulty
+                // Ensure difficulty is within a valid range (e.g., 1 to 3)
+                let actual_difficulty = requested_difficulty.clamp(1, 3);
+                game.map = Some(Map::generate(actual_difficulty));
+                game.difficulty = Some(actual_difficulty);
+                println!("🗺️ New map generated with difficulty: {} (requested: {})", actual_difficulty, requested_difficulty);
+                actual_difficulty
+            } else {
+                // Map already exists, use the existing difficulty for new players
+                game.difficulty.unwrap_or(1) // Should always be Some if map is Some
+            };
+
+            let map = game.map.as_ref().unwrap(); // map is guaranteed to be Some now
             let taken: HashSet<(usize, usize)> =
                 game.players.values().map(|p| (p.x, p.y)).collect();
             let player = Player::new(&name, &src.to_string(), map, &taken);
@@ -142,7 +215,7 @@ fn handle_message(socket: &UdpSocket, game: &mut Game, src: &SocketAddr, msg: &s
             }
 
             let spawn = format!(
-                "Spawn:{},{},{},{},100",
+                "Spawn:{},{},{},{},100", // Initial health 100
                 player.name,
                 player.x,
                 player.y,
@@ -150,29 +223,49 @@ fn handle_message(socket: &UdpSocket, game: &mut Game, src: &SocketAddr, msg: &s
             );
 
             game.players.insert(*src, player.clone());
+            println!("➕ Player '{}' ({}) joined the game. Map difficulty: {}", name, src, current_difficulty_to_use);
 
-            let _ = socket.send_to(format!("Welcome:{}", name).as_bytes(), src);
-            let _ = socket.send_to(maze_data.as_bytes(), src);
-            let _ = socket.send_to(spawn.as_bytes(), src);
+            // Send welcome messages
+            if let Err(e) = socket.send_to(format!("Welcome:{}", name).as_bytes(), src) {
+                eprintln!("❌ Error sending 'Welcome' to {}: {}", src, e);
+            }
+            if let Err(e) = socket.send_to(maze_data.as_bytes(), src) {
+                eprintln!("❌ Error sending 'Maze' data to {}: {}", src, e);
+            }
+            if let Err(e) = socket.send_to(spawn.as_bytes(), src) {
+                eprintln!("❌ Error sending 'Spawn' data to {}: {}", src, e);
+            }
 
+            // Broadcast new player to others
             broadcast_update_except(socket, game, *src);
+            // Also, send an update to the new player with everyone else's state
+            // (the broadcast_update_except doesn't send to the new player)
+            // A full update might be necessary for the new player to see existing players
+            let full_update = format!(
+                "Update:{}",
+                game.players
+                    .values()
+                    .map(|p| {
+                        format!(
+                            "{},{},{},{},{},{},{}",
+                            p.name.trim(),
+                            p.x,
+                            p.y,
+                            p.direction.to_angle(),
+                            p.health,
+                            p.score,
+                            p.kills
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(":")
+            );
+            if let Err(e) = socket.send_to(full_update.as_bytes(), src) {
+                eprintln!("❌ Error sending initial full update to new player {}: {}", src, e);
+            }
+
+
         }
-        // m if m.starts_with("Move:") => {
-        //     if let Some(dir) = match m.trim_start_matches("Move:") {
-        //         "UP" => Some(Direction::Up),
-        //         "DOWN" => Some(Direction::Down),
-        //         "LEFT" => Some(Direction::Left),
-        //         "RIGHT" => Some(Direction::Right),
-        //         _ => None,
-        //     } {
-        //         if let Some(map) = game.map.as_ref().cloned() {
-        //             if let Some(p) = game.players.get_mut(src) {
-        //                 p.move_player(dir, &map);
-        //                 broadcast_update_except(socket, game, *src);
-        //             }
-        //         }
-        //     }
-        // }
         m if m.starts_with("Move:") => {
             let parts: Vec<&str> = m.trim_start_matches("Move:").split(':').collect();
 
@@ -180,7 +273,7 @@ fn handle_message(socket: &UdpSocket, game: &mut Game, src: &SocketAddr, msg: &s
                 let dir_str = parts[0];
                 let x = parts[1].parse::<f32>().unwrap_or(-1.0);
                 let y = parts[2].parse::<f32>().unwrap_or(-1.0);
-                let rotation = parts[3].parse::<f32>().unwrap_or(0.0);
+                let _rotation = parts[3].parse::<f32>().unwrap_or(0.0); // Rotation is received but not used by player.move_player directly
 
                 let dir = match dir_str {
                     "UP" => Some(Direction::Up),
@@ -192,7 +285,11 @@ fn handle_message(socket: &UdpSocket, game: &mut Game, src: &SocketAddr, msg: &s
 
                 if let Some(dir) = dir {
                     if let Some(p) = game.players.get_mut(&src) {
-                        p.move_player(x, y, dir);
+                        // Crucially, you should validate this movement against the map on the server side
+                        // For now, it trusts client-sent X, Y, which is a security risk.
+                        // Ideally: p.move_player(dir, &game.map.as_ref().unwrap());
+                        // And then update p.x, p.y based on the result.
+                        p.move_player(x, y, dir); // This currently sets player's x,y directly.
                         broadcast_update_except(socket, game, *src);
                     }
                 } else {
@@ -213,50 +310,67 @@ fn handle_message(socket: &UdpSocket, game: &mut Game, src: &SocketAddr, msg: &s
             }
         }
         "Shoot" => {
-            let shooter = game.players.get(src).cloned();
+            let shooter_name = game.players.get(src).map(|p| p.name.clone());
+            let shooter_pos = game.players.get(src).map(|p| (p.x, p.y, p.direction));
             let keys: Vec<_> = game.players.keys().cloned().collect();
 
-            if let Some(shooter) = shooter {
+            if let (Some(shooter_name), Some((shooter_x, shooter_y, shooter_dir))) = (shooter_name, shooter_pos) {
                 for addr in keys {
                     if addr == *src {
                         continue;
                     }
 
                     let hit = if let Some(target) = game.players.get(&addr) {
-                        let dx = target.x as isize - shooter.x as isize;
-                        let dy = target.y as isize - shooter.y as isize;
-                        match shooter.direction {
+                        let dx = target.x as isize - shooter_x as isize;
+                        let dy = target.y as isize - shooter_y as isize;
+                        match shooter_dir {
                             Direction::Up => dx == 0 && dy < 0 && dy >= -5,
                             Direction::Down => dx == 0 && dy > 0 && dy <= 5,
                             Direction::Left => dy == 0 && dx < 0 && dx >= -5,
                             Direction::Right => dy == 0 && dx > 0 && dx <= 5,
                         }
                     } else {
-                        false
+                        false // Target player might have disconnected
                     };
 
                     if hit {
                         if let Some(target) = game.players.get_mut(&addr) {
+                            println!("🎯 Player '{}' hit '{}'!", shooter_name, target.name);
                             target.take_damage(100);
                             if target.health == 0 {
-                                target.respawn(shooter.x, shooter.y);
+                                println!("💀 Player '{}' was eliminated by '{}'. Respawning...", target.name, shooter_name);
+                                target.respawn(shooter_x, shooter_y); // Respawn at shooter's old position for now
                             }
                             let msg = format!("Hit:{}", target.name);
-                            let _ = socket.send_to(msg.as_bytes(), &addr);
+                            if let Err(e) = socket.send_to(msg.as_bytes(), &addr) {
+                                eprintln!("❌ Error sending 'Hit' message to {}: {}", addr, e);
+                            }
                         }
                         if let Some(s) = game.players.get_mut(src) {
                             s.add_kill();
+                            println!("➕ Player '{}' gained a kill. Total kills: {}", s.name, s.kills);
                         }
                         broadcast_update_except(socket, game, *src);
-                        break;
+                        break; // Only one hit per shot
                     }
                 }
             }
         }
         "Exit" => {
-            game.players.remove(src);
-            broadcast_update_except(socket, game, *src);
+            if let Some(player) = game.players.remove(src) {
+                println!("➖ Player '{}' ({}) left the game.", player.name, src);
+                // Send broadcast message to all remaining players
+                let leave_msg = format!("Leave:{}", player.name);
+                for (addr, _) in &game.players {
+                    if let Err(e) = socket.send_to(leave_msg.as_bytes(), addr) {
+                        eprintln!("❌ Error sending 'Leave' message to {}: {}", addr, e);
+                    }
+                }
+                broadcast_update_except(socket, game, *src); // Send a full update to reflect player count change
+            }
         }
-        _ => {}
+        _ => {
+            println!("❓ Unrecognized message from {}: {}", src, msg);
+        }
     }
 }

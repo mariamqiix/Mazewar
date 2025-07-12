@@ -1,7 +1,7 @@
 use rand::Rng;
 use rand::seq::SliceRandom;
 use std::collections::HashSet;
-use std::time::Instant;
+//use std::time::Instant;
 
 use crate::game::map::Map;
 
@@ -15,7 +15,7 @@ pub struct Player {
     pub score: u32,
     pub kills: u32,
     pub deaths: u32,
-    pub last_seen: Instant,
+    //pub last_seen: Instant,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -55,6 +55,7 @@ impl Direction {
     }
 }
 
+#[allow(unused_assignments)]
 impl Player {
     /// Creates a new player at a random unoccupied position on the map
     pub fn new(name: &str, _ip_address: &str, map: &Map, taken_positions: &HashSet<(usize, usize)>) -> Self {
@@ -93,7 +94,7 @@ impl Player {
             score: 0,
             kills: 0,
             deaths: 0,
-            last_seen: Instant::now(),
+            //last_seen: Instant::now(),
         }
     }
 

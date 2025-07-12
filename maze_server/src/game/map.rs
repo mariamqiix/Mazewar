@@ -6,32 +6,23 @@ pub struct Map {
     pub width: usize,
     pub height: usize,
     pub extra_deadends: usize,
-    pub name: String,
+    //pub name: String,
     pub grid: Vec<Vec<char>>,
 }
 
 impl Map {
     pub fn generate(difficulty: u8) -> Self {
-        // let (size, extra_deadends, name) = match difficulty {
-        //     1 => (8, 5, "Small Maze"),
-        //     2 => (12, 15, "Medium Maze"),
-        //     3 => (20, 50, "Large Maze"),
-        //     _ => (10, 10, "Default Maze"),
-        // };
-        let (size, extra_deadends, name) = (8, 5, "Small Maze");
-        let width = size * 2 + 1;
-        let height = size * 2 + 1;
-        let mut grid = vec![vec!['#'; width]; height];
-        let mut rng = rand::thread_rng();
-        let choice = rng.gen_range(1..=3); // Choose map size
-
-        // let (size, extra_deadends, name) = match choice {
-        //     1 => (8, 5, "Small Maze"),
-        //     2 => (12, 15, "Medium Maze"),
-        //     3 => (20, 50, "Large Maze"),
-        //     _ => unreachable!(),
-        // };
-        let (size, extra_deadends, name) = (8, 5, "Small Maze");
+        // Determine map size and properties based on difficulty
+        let (size, extra_deadends, _) = match difficulty {
+            1 => (8, 5, "Small Maze"),
+            2 => (12, 15, "Medium Maze"),
+            3 => (20, 50, "Large Maze"),
+            _ => {
+                // Default or invalid difficulty, fall back to a sensible default
+                println!("⚠️ Invalid difficulty '{}' provided. Defaulting to Small Maze.", difficulty);
+                (8, 5, "Small Maze")
+            },
+        };
 
         let width = size * 2 + 1;
         let height = size * 2 + 1;
@@ -41,7 +32,7 @@ impl Map {
             width,
             height,
             extra_deadends,
-            name: name.to_string(),
+            //name: name.to_string(),
             grid,
         };
 
