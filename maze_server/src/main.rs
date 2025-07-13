@@ -1,9 +1,9 @@
 use std::collections::{HashMap, HashSet};
+use std::io::ErrorKind;
 use std::net::{SocketAddr, UdpSocket};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
-use std::io::ErrorKind; 
 
 mod game;
 use game::map::Map;
@@ -40,10 +40,14 @@ fn main() -> std::io::Result<()> {
             eprintln!("❌ Error binding to {}: {}", SERVER_ADDRESS, e);
             // Provide specific guidance for common errors
             if e.kind() == ErrorKind::AddrInUse {
-                eprintln!("💡 The address is already in use. Another instance of the server might be running, or another application is using port 34254.");
+                eprintln!(
+                    "💡 The address is already in use. Another instance of the server might be running, or another application is using port 34254."
+                );
                 eprintln!("   Please close the conflicting application or try a different port.");
             } else if e.kind() == ErrorKind::PermissionDenied {
-                eprintln!("💡 Permission denied. You might need elevated privileges (e.g., run as administrator/root) to bind to this address/port.");
+                eprintln!(
+                    "💡 Permission denied. You might need elevated privileges (e.g., run as administrator/root) to bind to this address/port."
+                );
             }
             return Err(e); // Propagate the error to exit the program
         }
@@ -106,12 +110,16 @@ fn main() -> std::io::Result<()> {
         // already broadcasts on specific events.
 
         // Check for game reset condition
-        if game.players.is_empty() && game.map.is_some() { // Only reset if a map was generated
+        if game.players.is_empty() && game.map.is_some() {
+            // Only reset if a map was generated
             game.reset();
         } else if game.players.len() == 1 {
             // One player remaining, declare winner (assuming a last-man-standing game)
             if let Some((_, winner_player)) = game.players.iter().next() {
-                println!("🏆 Player '{}' is the winner! Game will reset soon.", winner_player.name);
+                println!(
+                    "🏆 Player '{}' is the winner! Game will reset soon.",
+                    winner_player.name
+                );
                 // You might want to send a specific "Win" message to the client here
                 // For simplicity, we'll just log and let the game reset when they leave.
             }
@@ -158,7 +166,6 @@ fn handle_message(socket: &UdpSocket, game: &mut Game, src: &SocketAddr, msg: &s
             let requested_difficulty_str = parts.get(1).unwrap_or(&"1");
             let requested_difficulty = requested_difficulty_str.parse().unwrap_or(1);
 
-
             // 1. Validate username uniqueness
             if name.is_empty() || game.players.values().any(|p| p.name == name) {
                 let error_msg = if name.is_empty() {
@@ -186,7 +193,6 @@ fn handle_message(socket: &UdpSocket, game: &mut Game, src: &SocketAddr, msg: &s
             // A more robust solution would involve inactivity timeouts.
             game.players.remove(src);
 
-
             // Determine map generation:
             // If no map exists, this is the first player. Use their requested difficulty.
             // If a map already exists, use its established difficulty for all new players.
@@ -196,7 +202,10 @@ fn handle_message(socket: &UdpSocket, game: &mut Game, src: &SocketAddr, msg: &s
                 let actual_difficulty = requested_difficulty.clamp(1, 3);
                 game.map = Some(Map::generate(actual_difficulty));
                 game.difficulty = Some(actual_difficulty);
-                println!("🗺️ New map generated with difficulty: {} (requested: {})", actual_difficulty, requested_difficulty);
+                println!(
+                    "🗺️ New map generated with difficulty: {} (requested: {})",
+                    actual_difficulty, requested_difficulty
+                );
                 actual_difficulty
             } else {
                 // Map already exists, use the existing difficulty for new players
@@ -223,7 +232,10 @@ fn handle_message(socket: &UdpSocket, game: &mut Game, src: &SocketAddr, msg: &s
             );
 
             game.players.insert(*src, player.clone());
-            println!("➕ Player '{}' ({}) joined the game. Map difficulty: {}", name, src, current_difficulty_to_use);
+            println!(
+                "➕ Player '{}' ({}) joined the game. Map difficulty: {}",
+                name, src, current_difficulty_to_use
+            );
 
             // Send welcome messages
             if let Err(e) = socket.send_to(format!("Welcome:{}", name).as_bytes(), src) {
@@ -262,14 +274,15 @@ fn handle_message(socket: &UdpSocket, game: &mut Game, src: &SocketAddr, msg: &s
                     .join("|")
             );
             if let Err(e) = socket.send_to(full_update.as_bytes(), src) {
-                eprintln!("❌ Error sending initial full update to new player {}: {}", src, e);
+                eprintln!(
+                    "❌ Error sending initial full update to new player {}: {}",
+                    src, e
+                );
             }
-
-
         }
         m if m.starts_with("Move:") => {
             let parts: Vec<&str> = m.trim_start_matches("Move:").split(':').collect();
-print!("⚠️ Received Move message: {}", m); // Debug print
+            print!("⚠️ Received Move message: {}", m); // Debug print
             if parts.len() == 4 {
                 let dir_str = parts[0];
                 let x = parts[1].parse::<f32>().unwrap_or(-1.0);
@@ -310,12 +323,22 @@ print!("⚠️ Received Move message: {}", m); // Debug print
                 broadcast_update_except(socket, game, *src);
             }
         }
-        "Shoot" => {
+        m if m.starts_with("Shoot:") => {
+            for addr in game.players.keys() {
+                if *addr != *src {
+                    // Log errors if sending fails for a specific client
+                    if let Err(e) = socket.send_to(msg.as_bytes(), addr) {
+                        eprintln!("❌ Error sending update to {}: {}", addr, e);
+                    }
+                }
+            }
             let shooter_name = game.players.get(src).map(|p| p.name.clone());
             let shooter_pos = game.players.get(src).map(|p| (p.x, p.y, p.direction));
             let keys: Vec<_> = game.players.keys().cloned().collect();
 
-            if let (Some(shooter_name), Some((shooter_x, shooter_y, shooter_dir))) = (shooter_name, shooter_pos) {
+            if let (Some(shooter_name), Some((shooter_x, shooter_y, shooter_dir))) =
+                (shooter_name, shooter_pos)
+            {
                 for addr in keys {
                     if addr == *src {
                         continue;
@@ -339,7 +362,10 @@ print!("⚠️ Received Move message: {}", m); // Debug print
                             println!("🎯 Player '{}' hit '{}'!", shooter_name, target.name);
                             target.take_damage(100);
                             if target.health == 0 {
-                                println!("💀 Player '{}' was eliminated by '{}'. Respawning...", target.name, shooter_name);
+                                println!(
+                                    "💀 Player '{}' was eliminated by '{}'. Respawning...",
+                                    target.name, shooter_name
+                                );
                                 target.respawn(shooter_x, shooter_y); // Respawn at shooter's old position for now
                             }
                             let msg = format!("Hit:{}", target.name);
@@ -349,7 +375,10 @@ print!("⚠️ Received Move message: {}", m); // Debug print
                         }
                         if let Some(s) = game.players.get_mut(src) {
                             s.add_kill();
-                            println!("➕ Player '{}' gained a kill. Total kills: {}", s.name, s.kills);
+                            println!(
+                                "➕ Player '{}' gained a kill. Total kills: {}",
+                                s.name, s.kills
+                            );
                         }
                         broadcast_update_except(socket, game, *src);
                         break; // Only one hit per shot

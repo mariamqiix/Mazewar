@@ -290,7 +290,7 @@ fn main() -> Result<(), String> {
                                     current_player.is_shooting = true; // Mark player as shooting
                                     println!("Fired projectile!");
                                     let msg = format!(
-                                        "Shoot:{:.2}:{:.2}:{:.2}:{:.2}:{:.2}:{},{},{}:{}",
+                                        "Shoot:{:.2}:{:.2}:{:.2}:{:.2}:{:.2}:{}:{}:{}:{}",
                                         start_x,
                                         start_y,
                                         fire_dir_x,
@@ -398,7 +398,8 @@ fn main() -> Result<(), String> {
                     }
                 }
             } else if let Some(data) = msg.strip_prefix("Shoot:") {
-                let parts: Vec<&str> = data.split(',').collect();
+                let parts: Vec<&str> = data.split(':').collect();
+print!("[Received Shoot] -> {}\n", msg); // Debug print 
                 if parts.len() >= 5 {
                     let start_x = parts[0].parse().unwrap_or(0.0);
                     let start_y = parts[1].parse().unwrap_or(0.0);
@@ -416,7 +417,7 @@ fn main() -> Result<(), String> {
                             .unwrap_or(165),
                         parts.get(7).and_then(|s| s.parse::<u8>().ok()).unwrap_or(0),
                     );
-                    let owner_name = parts.get(8).map(|s| s.to_string()).unwrap_or_default();
+                    let owner_name = parts[8].to_string();
 
                     println!(
                         "[Shoot] Projectile: Start ({:.2}, {:.2}), Direction ({:.2}, {:.2}), Max Range: {:.2}, Color: {:?}, Owner: {}",
