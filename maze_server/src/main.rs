@@ -237,6 +237,7 @@ fn handle_message(socket: &UdpSocket, game: &mut Game, src: &SocketAddr, msg: &s
             }
 
             // Broadcast new player to others
+
             broadcast_update_except(socket, game, *src);
             // Also, send an update to the new player with everyone else's state
             // (the broadcast_update_except doesn't send to the new player)
@@ -258,7 +259,7 @@ fn handle_message(socket: &UdpSocket, game: &mut Game, src: &SocketAddr, msg: &s
                         )
                     })
                     .collect::<Vec<_>>()
-                    .join(":")
+                    .join("|")
             );
             if let Err(e) = socket.send_to(full_update.as_bytes(), src) {
                 eprintln!("❌ Error sending initial full update to new player {}: {}", src, e);
@@ -268,7 +269,7 @@ fn handle_message(socket: &UdpSocket, game: &mut Game, src: &SocketAddr, msg: &s
         }
         m if m.starts_with("Move:") => {
             let parts: Vec<&str> = m.trim_start_matches("Move:").split(':').collect();
-
+print!("⚠️ Received Move message: {}", m); // Debug print
             if parts.len() == 4 {
                 let dir_str = parts[0];
                 let x = parts[1].parse::<f32>().unwrap_or(-1.0);

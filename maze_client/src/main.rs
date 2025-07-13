@@ -279,6 +279,7 @@ fn main() -> Result<(), String> {
                                     current_player.is_shooting = true; // Mark player as shooting
                                     println!("Fired projectile!");
                                 }
+                                
                             }
                         }
                     }
@@ -299,29 +300,34 @@ fn main() -> Result<(), String> {
 
         // === Game Logic Update (Player Movement/Rotation based on held keys) ===
         if let Some(ref mut current_map) = map {
+            
             if let Some(player_idx) = players.iter().position(|p| p.name == username) {
                 let current_player = &mut players[player_idx];
                 let mut player_moved_or_rotated = false; // Flag to track if we need to send an update
-
+                let mut dir = "";
                 // Process movement inputs
                 if keys_pressed.contains(&Keycode::W) {
                     if current_player.update("Move:UP", current_map) {
                         player_moved_or_rotated = true;
+                        dir = "UP";
                     }
                 }
                 if keys_pressed.contains(&Keycode::S) {
                     if current_player.update("Move:DOWN", current_map) {
                         player_moved_or_rotated = true;
+                        dir = "DOWN";
                     }
                 }
                 if keys_pressed.contains(&Keycode::A) {
                     if current_player.update("Move:LEFT", current_map) {
                         player_moved_or_rotated = true;
+                        dir = "LEFT";
                     }
                 }
                 if keys_pressed.contains(&Keycode::D) {
                     if current_player.update("Move:RIGHT", current_map) {
                         player_moved_or_rotated = true;
+                        dir = "RIGHT";
                     }
                 }
 
@@ -341,8 +347,8 @@ fn main() -> Result<(), String> {
                 // Send update to server only if player moved or rotated
                 if player_moved_or_rotated {
                     let msg = format!(
-                        "Move:{:.2}:{:.2}:{:.2}", // Using "Move" prefix for combined updates
-                        current_player.x, current_player.y, current_player.rotation
+                        "Move:{}:{:.2}:{:.2}:{:.2}", // Using "Move" prefix for combined updates
+                        dir,current_player.x, current_player.y, current_player.rotation
                     );
                     socket.send(msg.as_bytes()).ok();
                     // println!("Sent: {}", msg); // Uncomment for verbose debugging
