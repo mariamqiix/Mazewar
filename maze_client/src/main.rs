@@ -2,12 +2,12 @@ mod game;
 
 use game::map::GameMap;
 use game::player::Player;
+use game::projectile::Projectile;
 use game::raycaster;
-use game::projectile::Projectile; 
+use std::collections::HashSet;
 use std::io::{self, Write};
 use std::net::{SocketAddr, UdpSocket};
 use std::time::{Duration, Instant};
-use std::collections::HashSet; 
 
 use sdl2::event::Event;
 use sdl2::keyboard::Keycode;
@@ -89,6 +89,7 @@ fn parse_server_message(msg: &str, _: &str) -> Option<(GameMap, Vec<Player>)> {
             }
         }
     }
+
     for p in &players {
         println!("-> Player from server: '{}'", p.name);
     }
@@ -126,7 +127,9 @@ fn get_valid_ip() -> String {
         if let Ok(_) = ip.parse::<SocketAddr>() {
             return ip;
         } else {
-            println!("❌ Invalid IP address or port. Please enter a valid format like 127.0.0.1:34254");
+            println!(
+                "❌ Invalid IP address or port. Please enter a valid format like 127.0.0.1:34254"
+            );
         }
     }
 }
@@ -233,7 +236,9 @@ fn main() -> Result<(), String> {
 
     'running: loop {
         let current_frame_time = Instant::now();
-        let delta_time = current_frame_time.duration_since(last_frame_time).as_secs_f32();
+        let delta_time = current_frame_time
+            .duration_since(last_frame_time)
+            .as_secs_f32();
         last_frame_time = current_frame_time;
 
         // === Input Handling ===
@@ -242,15 +247,21 @@ fn main() -> Result<(), String> {
                 Event::Quit { .. } => {
                     let _ = socket.send(b"Exit"); // Notify server we're leaving
                     break 'running;
-                }                
-                Event::KeyDown { keycode: Some(key), repeat, .. } => {
+                }
+                Event::KeyDown {
+                    keycode: Some(key),
+                    repeat,
+                    ..
+                } => {
                     // Always add key to set, regardless of repeat status
                     keys_pressed.insert(key);
 
                     // Handle projectile firing only on initial press (no repeat)
                     if key == Keycode::Space && !repeat {
                         if let Some(_) = map {
-                            if let Some(player_idx) = players.iter().position(|p| p.name == username) {
+                            if let Some(player_idx) =
+                                players.iter().position(|p| p.name == username)
+                            {
                                 let current_player = &mut players[player_idx];
 
                                 // Only create a projectile if the player is not already shooting
@@ -278,13 +289,27 @@ fn main() -> Result<(), String> {
                                     active_projectiles.push(new_projectile);
                                     current_player.is_shooting = true; // Mark player as shooting
                                     println!("Fired projectile!");
+                                    let msg = format!(
+                                        "Shoot:{:.2}:{:.2}:{:.2}:{:.2}:{:.2}:{},{},{}:{}",
+                                        start_x,
+                                        start_y,
+                                        fire_dir_x,
+                                        fire_dir_y,
+                                        max_projectile_range,
+                                        255,
+                                        165,
+                                        0,
+                                        username
+                                    );
+                                    socket.send(msg.as_bytes()).ok();
                                 }
-                                
                             }
                         }
                     }
                 }
-                Event::KeyUp { keycode: Some(key), .. } => {
+                Event::KeyUp {
+                    keycode: Some(key), ..
+                } => {
                     keys_pressed.remove(&key); // Remove key from set when released
 
                     // Reset shooting state when spacebar is released
@@ -300,7 +325,6 @@ fn main() -> Result<(), String> {
 
         // === Game Logic Update (Player Movement/Rotation based on held keys) ===
         if let Some(ref mut current_map) = map {
-            
             if let Some(player_idx) = players.iter().position(|p| p.name == username) {
                 let current_player = &mut players[player_idx];
                 let mut player_moved_or_rotated = false; // Flag to track if we need to send an update
@@ -348,7 +372,7 @@ fn main() -> Result<(), String> {
                 if player_moved_or_rotated {
                     let msg = format!(
                         "Move:{}:{:.2}:{:.2}:{:.2}", // Using "Move" prefix for combined updates
-                        dir,current_player.x, current_player.y, current_player.rotation
+                        dir, current_player.x, current_player.y, current_player.rotation
                     );
                     socket.send(msg.as_bytes()).ok();
                     // println!("Sent: {}", msg); // Uncomment for verbose debugging
@@ -360,20 +384,57 @@ fn main() -> Result<(), String> {
         let mut buf = [0u8; 4096];
         if let Ok(size) = socket.recv(&mut buf) {
             let msg = String::from_utf8_lossy(&buf[..size]);
-            let parsed = parse_server_message(&msg, &username);
-            if let Some((new_map, new_players)) = parsed {
-                if !new_map.grid.is_empty() {
-                    map = Some(new_map); // Update only if a new maze is received
+            if !msg.starts_with("Shoot:") {
+                let parsed = parse_server_message(&msg, &username);
+                if let Some((new_map, new_players)) = parsed {
+                    if !new_map.grid.is_empty() {
+                        map = Some(new_map); // Update only if a new maze is received
+                    }
+                    players = new_players; // Always update players
+                    // Note: The server-sent `is_shooting` will likely not be accurate for client-side visual projectile.
+                    // The client will manage its own `is_shooting` for local projectile creation.
+                    for p in &players {
+                        println!("-> Player from server: '{}'", p.name);
+                    }
                 }
-                players = new_players; // Always update players
-                // Note: The server-sent `is_shooting` will likely not be accurate for client-side visual projectile.
-                // The client will manage its own `is_shooting` for local projectile creation.
-                for p in &players {
-                    println!("-> Player from server: '{}'", p.name);
+            } else if let Some(data) = msg.strip_prefix("Shoot:") {
+                let parts: Vec<&str> = data.split(',').collect();
+                if parts.len() >= 5 {
+                    let start_x = parts[0].parse().unwrap_or(0.0);
+                    let start_y = parts[1].parse().unwrap_or(0.0);
+                    let dir_x = parts[2].parse().unwrap_or(0.0);
+                    let dir_y = parts[3].parse().unwrap_or(0.0);
+                    let max_range = parts[4].parse().unwrap_or(20.0);
+                    let color = Color::RGB(
+                        parts
+                            .get(5)
+                            .and_then(|s| s.parse::<u8>().ok())
+                            .unwrap_or(255),
+                        parts
+                            .get(6)
+                            .and_then(|s| s.parse::<u8>().ok())
+                            .unwrap_or(165),
+                        parts.get(7).and_then(|s| s.parse::<u8>().ok()).unwrap_or(0),
+                    );
+                    let owner_name = parts.get(8).map(|s| s.to_string()).unwrap_or_default();
+
+                    println!(
+                        "[Shoot] Projectile: Start ({:.2}, {:.2}), Direction ({:.2}, {:.2}), Max Range: {:.2}, Color: {:?}, Owner: {}",
+                        start_x, start_y, dir_x, dir_y, max_range, color, owner_name
+                    ); // Debug print
+                    for p in &mut players {
+                        if p.name == owner_name {
+                            p.is_shooting = true;
+                        }
+                    }
+
+                    let projectile = Projectile::new(
+                        start_x, start_y, dir_x, dir_y, max_range, color, owner_name,
+                    );
+                    active_projectiles.push(projectile);
                 }
             }
         }
-
         // === Game Logic Update (Projectiles) ===
         if let Some(ref m) = map {
             // Update all active projectiles
