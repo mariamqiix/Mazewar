@@ -5,7 +5,6 @@ use game::player::Player;
 use game::projectile::Projectile;
 use game::raycaster;
 use std::collections::HashSet;
-use std::fs;
 use std::io::{self, Write};
 use std::net::{SocketAddr, UdpSocket};
 use std::time::{Duration, Instant};
@@ -168,34 +167,76 @@ fn get_difficulty() -> u8 {
 fn main() -> Result<(), String> {
     let ip = get_valid_ip();
     let username = get_valid_username();
+
+    // Bind to a local socket and connect to the server
     let socket = UdpSocket::bind("0.0.0.0:0").expect("❌ Failed to bind to local socket");
     socket.connect(&ip).expect("❌ Failed to connect to server");
     socket.set_nonblocking(true).ok();
 
-    // First player selects difficulty
-    let difficulty_file_path = "difficulty_set.flag";
-    let difficulty: u8;
+    // --- NEW: Check if map is already generated on the server ---
+    let mut map_already_generated = false;
+    let query_map_msg = "IsMapGenerated";
+    println!("Querying server for map status...");
+    if let Err(e) = socket.send(query_map_msg.as_bytes()) {
+        eprintln!("❌ Error sending IsMapGenerated query: {}", e);
+        return Err(format!("Failed to send map query: {}", e));
+    }
 
-    if fs::metadata(difficulty_file_path).is_ok() {
-        // If the flag file exists, it means we've "asked" before.
-        // For simplicity, we'll send a default difficulty (e.g., 1)
-        // as the server will ignore it anyway if a game already exists.
-        difficulty = 1; // Default or a remembered value if you store it
-        println!("💡 Already played before. Joining with default difficulty (server will decide).");
-    } else {
-        // Flag file doesn't exist, this is like the "first run" for this client.
-        difficulty = get_difficulty();
-        // Create the flag file to mark that we've asked for difficulty.
-        if let Err(e) = fs::File::create(difficulty_file_path) {
-            eprintln!("⚠️ Could not create difficulty flag file: {}", e);
+    let mut buf = [0u8; 1024];
+    let mut received_map_status = false;
+    let start_wait_time = Instant::now();
+    let timeout = Duration::from_secs(5); // Wait up to 5 seconds for map status
+
+    while !received_map_status && start_wait_time.elapsed() < timeout {
+        match socket.recv(&mut buf) {
+            Ok(size) => {
+                let msg = String::from_utf8_lossy(&buf[..size]);
+                println!("[Client Received] {}", msg); // Debug print
+                if msg.starts_with("MapStatus:") {
+                    let status_str = msg.trim_start_matches("MapStatus:");
+                    map_already_generated = status_str == "true";
+                    received_map_status = true;
+                } else {
+                    // This could be another message, like an initial Update.
+                    // For now, just print and keep waiting for MapStatus.
+                    println!("⚠️ Received non-MapStatus message during query: {}", msg);
+                }
+            }
+            Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                std::thread::sleep(Duration::from_millis(50)); // Small sleep to prevent busy-waiting
+            }
+            Err(e) => {
+                eprintln!("❌ Error receiving map status response: {}", e);
+                return Err(format!("Failed to receive map status: {}", e));
+            }
         }
+    }
+
+    if !received_map_status {
+        println!("⚠️ Timed out waiting for map status. Assuming no map generated.");
+        map_already_generated = false; // Default to false if no response
+    }
+
+    // First player selects difficulty
+    let mut difficulty: u8 = 1;
+
+    // Use the `map_already_generated` flag to decide on difficulty prompt
+    if map_already_generated {
+        println!("💡 A game is already in progress. Joining with existing map difficulty.");
+        // We don't need to ask for difficulty if a map already exists;
+        // the server will use its existing difficulty.
+    } else {
+        println!("🚀 You'll be the first player to join and generate a new map!");
+        difficulty = get_difficulty();
+        // You could, if desired, set a flag here to remember if this client
+        // was the one who initiated map generation.
     }
 
     let join_msg = format!("Join:{}:{}", username, difficulty);
     socket.send(join_msg.as_bytes()).ok();
 
-    // Wait for welcome or error response
-    let mut buf = [0u8; 1024];
+    // Wait for welcome or error response (existing logic)
+    // ... (rest of your main function remains the same)
     loop {
         match socket.recv(&mut buf) {
             Ok(size) => {
@@ -213,7 +254,7 @@ fn main() -> Result<(), String> {
                     println!("❌ Server is full. Try again later.");
                     return Err("Server full".into());
                 } else {
-                    println!("⚠️ Received unexpected message: {}", msg);
+                    println!("⚠️ Received unexpected message during join: {}", msg);
                 }
             }
             Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {

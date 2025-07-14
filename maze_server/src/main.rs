@@ -116,10 +116,12 @@ fn main() -> std::io::Result<()> {
         } else if game.players.len() == 1 {
             // One player remaining, declare winner (assuming a last-man-standing game)
             if let Some((_, winner_player)) = game.players.iter().next() {
-                println!(
-                    "🏆 Player '{}' is the winner! Game will reset soon.",
-                    winner_player.name
-                );
+                if winner_player.kills > 0 {
+                    println!(
+                        "🏆 Player '{}' is the winner! Game will reset soon.",
+                        winner_player.name
+                    );
+                }
                 // You might want to send a specific "Win" message to the client here
                 // For simplicity, we'll just log and let the game reset when they leave.
             }
@@ -397,6 +399,17 @@ fn handle_message(socket: &UdpSocket, game: &mut Game, src: &SocketAddr, msg: &s
                     }
                 }
                 broadcast_update_except(socket, game, *src); // Send a full update to reflect player count change
+            }
+        },
+        "IsMapGenerated" => {
+            let map_status = if game.map.is_some() {
+                "MapStatus:true"
+            } else {
+                "MapStatus:false"
+            };
+            println!("❓ Client {} queried map status. Responding: {}", src, map_status);
+            if let Err(e) = socket.send_to(map_status.as_bytes(), src) {
+                eprintln!("❌ Error sending map status to {}: {}", src, e);
             }
         }
         _ => {

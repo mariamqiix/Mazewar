@@ -98,7 +98,7 @@ pub fn render_scene(
                     screen_h.saturating_sub(half_screen_h + wall_height / 2).try_into().unwrap(),
                 ));
 
-                depth_buffer[(ray as usize)] = corrected_dist;
+                depth_buffer[ray as usize] = corrected_dist;
                 break;
             }
 
@@ -277,27 +277,27 @@ pub fn render_scene(
 }
 
 // Helper function to check line of sight between two points, avoiding walls
-fn has_line_of_sight(map: &GameMap, from_x: f32, from_y: f32, to_x: f32, to_y: f32) -> bool {
-    let dx = to_x - from_x;
-    let dy = to_y - from_y;
-    let distance = (dx * dx + dy * dy).sqrt();
-    let steps = (distance / 0.1).ceil() as usize; // Check every 0.1 units
+// fn has_line_of_sight(map: &GameMap, from_x: f32, from_y: f32, to_x: f32, to_y: f32) -> bool {
+//     let dx = to_x - from_x;
+//     let dy = to_y - from_y;
+//     let distance = (dx * dx + dy * dy).sqrt();
+//     let steps = (distance / 0.1).ceil() as usize; // Check every 0.1 units
 
-    for i in 0..=steps { // Iterate up to and including the target point
-        let t = if steps == 0 { 0.0 } else { i as f32 / steps as f32 };
-        let x = from_x + dx * t;
-        let y = from_y + dy * t;
-        let tx = x.floor() as usize;
-        let ty = y.floor() as usize;
+//     for i in 0..=steps { // Iterate up to and including the target point
+//         let t = if steps == 0 { 0.0 } else { i as f32 / steps as f32 };
+//         let x = from_x + dx * t;
+//         let y = from_y + dy * t;
+//         let tx = x.floor() as usize;
+//         let ty = y.floor() as usize;
 
-        if tx >= map.width.try_into().unwrap() || ty >= map.height.try_into().unwrap() {
-            return false; // Point is outside map boundaries
-        }
+//         if tx >= map.width.try_into().unwrap() || ty >= map.height.try_into().unwrap() {
+//             return false; // Point is outside map boundaries
+//         }
 
-        if map.is_wall(tx, ty) {
-            return false; // A wall blocks the line of sight
-        }
-    }
+//         if map.is_wall(tx, ty) {
+//             return false; // A wall blocks the line of sight
+//         }
+//     }
 
-    true // No walls found along the path
-}
+//     true // No walls found along the path
+// }

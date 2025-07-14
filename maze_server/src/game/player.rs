@@ -15,6 +15,7 @@ pub struct Player {
     pub score: u32,
     pub kills: u32,
     pub deaths: u32,
+    pub alive: bool, // <--- ADD THIS LINE
     //pub last_seen: Instant,
 }
 
@@ -94,10 +95,10 @@ impl Player {
             score: 0,
             kills: 0,
             deaths: 0,
+            alive: true, // <--- Initialize this field
             //last_seen: Instant::now(),
         }
     }
-
 
     pub fn move_player(&mut self, x: f32, y: f32, dir: Direction) {
         self.x = x as usize;
@@ -111,6 +112,8 @@ impl Player {
         } else {
             self.health = 0;
             self.deaths += 1;
+            // When health drops to 0, mark player as not alive
+            self.alive = false; // <--- Set to false when health is 0
         }
     }
 
@@ -123,5 +126,6 @@ impl Player {
         self.health = 100;
         self.x = base_x;
         self.y = base_y;
+        self.alive = true; // <--- Set to true on respawn
     }
 }
