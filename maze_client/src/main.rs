@@ -5,6 +5,7 @@ use game::player::Player;
 use game::projectile::Projectile;
 use game::raycaster;
 use std::collections::HashSet;
+use std::fs;
 use std::io::{self, Write};
 use std::net::{SocketAddr, UdpSocket};
 use std::time::{Duration, Instant};
@@ -167,12 +168,28 @@ fn get_difficulty() -> u8 {
 fn main() -> Result<(), String> {
     let ip = get_valid_ip();
     let username = get_valid_username();
-    let mut socket = UdpSocket::bind("0.0.0.0:0").expect("❌ Failed to bind to local socket");
+    let socket = UdpSocket::bind("0.0.0.0:0").expect("❌ Failed to bind to local socket");
     socket.connect(&ip).expect("❌ Failed to connect to server");
     socket.set_nonblocking(true).ok();
 
     // First player selects difficulty
-    let difficulty = get_difficulty();
+    let difficulty_file_path = "difficulty_set.flag";
+    let difficulty: u8;
+
+    if fs::metadata(difficulty_file_path).is_ok() {
+        // If the flag file exists, it means we've "asked" before.
+        // For simplicity, we'll send a default difficulty (e.g., 1)
+        // as the server will ignore it anyway if a game already exists.
+        difficulty = 1; // Default or a remembered value if you store it
+        println!("💡 Already played before. Joining with default difficulty (server will decide).");
+    } else {
+        // Flag file doesn't exist, this is like the "first run" for this client.
+        difficulty = get_difficulty();
+        // Create the flag file to mark that we've asked for difficulty.
+        if let Err(e) = fs::File::create(difficulty_file_path) {
+            eprintln!("⚠️ Could not create difficulty flag file: {}", e);
+        }
+    }
 
     let join_msg = format!("Join:{}:{}", username, difficulty);
     socket.send(join_msg.as_bytes()).ok();
