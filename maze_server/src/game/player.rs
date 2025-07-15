@@ -121,11 +121,4 @@ impl Player {
         self.kills += 1;
         self.score += 100;
     }
-
-    pub fn respawn(&mut self, base_x: usize, base_y: usize) {
-        self.health = 100;
-        self.x = base_x;
-        self.y = base_y;
-        self.alive = true; // <--- Set to true on respawn
-    }
 }

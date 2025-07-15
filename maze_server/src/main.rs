@@ -119,19 +119,20 @@ fn main() -> std::io::Result<()> {
         if game.players.is_empty() && game.map.is_some() {
             // Only reset if a map was generated
             game.reset();
-        } else if game.players.len() == 1 {
-            // One player remaining, declare winner (assuming a last-man-standing game)
-            if let Some((_, winner_player)) = game.players.iter().next() {
-                if winner_player.kills > 0 {
-                    println!(
-                        "🏆 Player '{}' is the winner! Game will reset soon.",
-                        winner_player.name
-                    );
-                }
-                // You might want to send a specific "Win" message to the client here
-                // For simplicity, we'll just log and let the game reset when they leave.
-            }
-        }
+        } 
+        // else if game.players.len() == 1 {
+        //     // One player remaining, declare winner (assuming a last-man-standing game)
+        //     if let Some((_, winner_player)) = game.players.iter().next() {
+        //         if winner_player.kills > 0 {
+        //             // println!(
+        //             //     "🏆 Player '{}' is the winner! Game will reset soon.",
+        //             //     winner_player.name
+        //             // );
+        //         }
+        //         // You might want to send a specific "Win" message to the client here
+        //         // For simplicity, we'll just log and let the game reset when they leave.
+        //     }
+        // }
     }
 }
 
@@ -330,80 +331,113 @@ fn handle_message(socket: &UdpSocket, game: &mut Game, src: &SocketAddr, msg: &s
                 broadcast_update_except(socket, game, *src);
             }
         }
-        m if m.starts_with("Shoot:") => {
-            for addr in game.players.keys() {
-                if *addr != *src {
-                    // Log errors if sending fails for a specific client
-                    if let Err(e) = socket.send_to(msg.as_bytes(), addr) {
-                        eprintln!("❌ Error sending update to {}: {}", addr, e);
-                    }
-                }
-            }
+m if m.starts_with("Shoot:") => {
             let shooter_name = game.players.get(src).map(|p| p.name.clone());
             let shooter_pos = game.players.get(src).map(|p| (p.x, p.y, p.direction));
-            let keys: Vec<_> = game.players.keys().cloned().collect();
+
+            let mut killed_player_name: Option<String> = None;
+            let mut killed_player_addr: Option<SocketAddr> = None;
+            let mut killer_gains_kill: bool = false; // Flag to indicate if killer should gain a kill
+
+            // Get a list of all current player addresses before any potential modifications
+            let all_player_addrs: Vec<_> = game.players.keys().cloned().collect();
 
             if let (Some(shooter_name), Some((shooter_x, shooter_y, shooter_dir))) =
                 (shooter_name, shooter_pos)
             {
-                for addr in keys {
-                    if addr == *src {
+                // Inform all clients that a shot was fired (for visual effects on client side)
+                for addr in &all_player_addrs {
+                    if let Err(e) = socket.send_to(msg.as_bytes(), addr) {
+                        eprintln!("❌ Error sending 'Shoot' message to {}: {}", addr, e);
+                    }
+                }
+
+                // Temporary list to hold addresses of players who were hit and need damage/status updates
+                let mut players_to_process: Vec<SocketAddr> = Vec::new();
+
+                // First pass: Identify who was hit (immutable borrow)
+                for player_addr in &all_player_addrs {
+                    if player_addr == src { // Shooter cannot hit themselves
                         continue;
                     }
 
-                    let hit = if let Some(target) = game.players.get(&addr) {
+                    if let Some(target) = game.players.get(player_addr) {
                         let dx = target.x as isize - shooter_x as isize;
                         let dy = target.y as isize - shooter_y as isize;
-                        match shooter_dir {
+
+                        let hit = match shooter_dir {
                             Direction::Up => dx == 0 && dy < 0 && dy >= -5,
                             Direction::Down => dx == 0 && dy > 0 && dy <= 5,
                             Direction::Left => dy == 0 && dx < 0 && dx >= -5,
-                            Direction::Right => dy == 0 && dx > 0 && dx <= 5,
-                        }
-                    } else {
-                        false // Target player might have disconnected
-                    };
+                            Direction::Right => dy == 0 && dx > 0 && dy <= 5,
+                        };
 
-                    if hit {
-                        let mut killed = false;
-                        if let Some(target) = game.players.get_mut(&addr) {
-                            let mut msg = format!("Hit:{}", target.name);
-                            println!("🎯 Player '{}' hit '{}'!", shooter_name, target.name);
-                            target.take_damage(50);
-                            if target.health == 0 {
-                                println!(
-                                    "💀 Player '{}' was eliminated by '{}'. Respawning...",
-                                    target.name, shooter_name
-                                );
-                                killed = true;
-                                msg = format!("Killed:{}", target.name);
-                            }
-                            if let Err(e) = socket.send_to(msg.as_bytes(), &addr) {
-                                eprintln!("❌ Error sending 'Hit' message to {}: {}", addr, e);
-                            }
-                            if killed {
-                                msg = format!("Kill:{}", target.name);
-                                if let Err(e) = socket.send_to(msg.as_bytes(), &src) {
-                                    eprintln!(
-                                        "❌ Error sending 'Killed' message to {}: {}",
-                                        src, e
-                                    );
+                        if hit {
+                            players_to_process.push(*player_addr);
+                            break; // Only one hit per shot
+                        }
+                    }
+                }
+
+                // Second pass: Apply damage and check for elimination (mutable borrow on targets)
+                // This loop will usually run at most once due to the 'break' in the first pass
+                for addr_to_damage in players_to_process {
+                    if let Some(target) = game.players.get_mut(&addr_to_damage) {
+                        println!("🎯 Player '{}' hit '{}'!", shooter_name, target.name);
+                        target.take_damage(50); // Apply damage
+
+                        if target.health == 0 {
+                            println!(
+                                "💀 Player '{}' was eliminated by '{}'.",
+                                target.name, shooter_name
+                            );
+                            killed_player_name = Some(target.name.clone());
+                            killed_player_addr = Some(addr_to_damage);
+                            killer_gains_kill = true; // Mark that killer needs a score update
+
+                            // Broadcast elimination message to ALL clients
+                            let eliminated_msg = format!("Eliminated:{}", target.name);
+                            for client_addr in &all_player_addrs {
+                                if let Err(e) = socket.send_to(eliminated_msg.as_bytes(), client_addr) {
+                                    eprintln!("❌ Error sending 'Eliminated' message to {}: {}", client_addr, e);
                                 }
-                                broadcast_update_except(socket, game, addr);
+                            }
+                        } else {
+                            // Player hit but not killed, send "YouWereHit" to the target
+                            let hit_notification_to_target = format!("YouWereHit:{}", shooter_name);
+                            if let Err(e) = socket.send_to(hit_notification_to_target.as_bytes(), &addr_to_damage) {
+                                eprintln!("❌ Error sending 'YouWereHit' message to {}: {}", addr_to_damage, e);
+                            }
+                        }
+                    }
+                }
+            }
 
-                                game.players.remove(&addr);
-                            }
+            // Final pass: Update killer's score and remove the player (separate mutable borrows)
+            if killer_gains_kill {
+                if let Some(s) = game.players.get_mut(src) { // Now it's safe to mutably borrow `src`
+                    s.add_kill();
+                    println!(
+                        "➕ Player '{}' gained a kill. Total kills: {}",
+                        s.name, s.kills
+                    );
+                    let kill_confirm_msg = format!("YouKilled:{}", killed_player_name.unwrap_or_else(|| "Unknown".to_string()));
+                    if let Err(e) = socket.send_to(kill_confirm_msg.as_bytes(), src) {
+                        eprintln!("❌ Error sending 'YouKilled' message to killer {}: {}", src, e);
+                    }
+                }
+            }
+
+            // Perform actual server-side removal (final mutable borrow)
+            if let Some(eliminated_addr) = killed_player_addr {
+                game.remove_player(&eliminated_addr);
+                // Check if the killer is now the only player left in the game
+                if game.players.len() == 1 {
+                    if let Some((addr, player)) = game.players.iter().next() {
+                        println!("🏆 Player '{}' is the last one standing! Sending 'YouWin'.", player.name);
+                        if let Err(e) = socket.send_to(b"YouWin", addr) {
+                            eprintln!("❌ Error sending 'YouWin' to {}: {}", addr, e);
                         }
-                        if killed {
-                            if let Some(s) = game.players.get_mut(src) {
-                                s.add_kill();
-                                println!(
-                                    "➕ Player '{}' gained a kill. Total kills: {}",
-                                    s.name, s.kills
-                                );
-                            }
-                        }
-                        break; // Only one hit per shot
                     }
                 }
             }

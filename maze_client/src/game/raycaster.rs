@@ -2,7 +2,8 @@ use sdl2::pixels::Color;
 use sdl2::rect::Rect;
 use sdl2::render::Canvas;
 use sdl2::video::Window;
-use sdl2::ttf::{Font, Sdl2TtfContext}; // Add this import
+//use sdl2::ttf::{Font, Sdl2TtfContext}; 
+use sdl2::ttf::Font; 
 
 use crate::game::map::GameMap;
 use crate::game::player::Player;
@@ -403,6 +404,62 @@ pub fn render_scene(
             }
         }
     }
+}
+
+/// Performs a raycast from a starting point in a given direction to find the
+/// distance to the nearest wall or enemy player.
+/// Returns the distance to the hit point.
+pub fn raycast_for_projectile_range(
+    start_x: f32,
+    start_y: f32,
+    dir_x: f32,
+    dir_y: f32,
+    map: &GameMap,
+    players: &[Player],
+    owner_name: &str, // Name of the player who fired, to exclude them from collision
+    max_check_distance: f32, // Maximum distance to check (e.g., 20.0)
+) -> f32 {
+    let mut current_dist = 0.0;
+    let step_size = 0.02; // Smaller step for more precise collision detection
+
+    let player_hit_radius = 0.4; // Radius for player collision, consistent with Projectile::update
+
+    while current_dist < max_check_distance {
+        let test_x = start_x + dir_x * current_dist;
+        let test_y = start_y + dir_y * current_dist;
+
+        // --- Wall Collision Check ---
+        let map_x = test_x.floor() as i32;
+        let map_y = test_y.floor() as i32;
+
+        if map_x < 0 || map_y < 0 || map_x >= map.width as i32 || map_y >= map.height as i32 {
+            return current_dist; // Hit map bounds
+        }
+        if map.is_wall(map_x as usize, map_y as usize) {
+            return current_dist; // Hit a wall
+        }
+
+        // --- Player Collision Check ---
+        for p in players {
+            // Skip collision with the projectile's owner and dead players
+            if p.name == owner_name || !p.alive {
+                continue;
+            }
+
+            // Calculate distance to the player's center
+            let player_center_x = p.x + 0.5;
+            let player_center_y = p.y + 0.5;
+            let dist_to_player_center = ((test_x - player_center_x).powi(2) + (test_y - player_center_y).powi(2)).sqrt();
+
+            if dist_to_player_center < player_hit_radius {
+                return current_dist; // Hit a player
+            }
+        }
+
+        current_dist += step_size;
+    }
+
+    max_check_distance // If nothing hit within max_check_distance
 }
 
 // Helper function to check line of sight between two points, avoiding walls

@@ -3,11 +3,11 @@ mod game;
 use game::map::GameMap;
 use game::player::Player;
 use game::projectile::Projectile;
-use game::raycaster;
+//use game::raycaster;
 use std::collections::HashSet;
 use std::io::{self, Write};
 use std::net::{SocketAddr, UdpSocket};
-use std::process::exit;
+//use std::process::exit;
 use std::time::{Duration, Instant};
 
 use sdl2::event::Event;
@@ -40,7 +40,7 @@ fn parse_server_message(msg: &str, _: &str) -> Option<(GameMap, Vec<Player>)> {
             }
             grid = parts.map(|s| s.to_string()).collect();
         } else if let Some(data) = line.strip_prefix("Update:") {
-            println!("[Received Update] -> {}", line); // Debug print
+            //println!("[Received Update] -> {}", line); // Debug print
             for entry in data.split(':') {
                 let parts: Vec<&str> = entry.split(',').collect();
                 if parts.len() >= 5 {
@@ -49,10 +49,10 @@ fn parse_server_message(msg: &str, _: &str) -> Option<(GameMap, Vec<Player>)> {
                     let y = parts[2].parse().unwrap_or(0.0);
                     let rotation = parts[3].parse().unwrap_or(0.0);
                     let health = parts[4].parse().unwrap_or(100);
-                    print!(
-                        "[Update] Player: {}, X: {:.2}, Y: {:.2}, Rotation: {:.2}, Health: {}\n",
-                        name, x, y, rotation, health
-                    ); // Debug print
+                    // print!(
+                    //     "[Update] Player: {}, X: {:.2}, Y: {:.2}, Rotation: {:.2}, Health: {}\n",
+                    //     name, x, y, rotation, health
+                    // ); // Debug print
 
                     players.push(Player {
                         name,
@@ -66,7 +66,7 @@ fn parse_server_message(msg: &str, _: &str) -> Option<(GameMap, Vec<Player>)> {
                 }
             }
         } else if let Some(data) = line.strip_prefix("Spawn:") {
-            println!("[Received Spawn] -> {}", line); // Debug print
+            //println!("[Received Spawn] -> {}", line); // Debug print
             for entry in data.split(';') {
                 let parts: Vec<&str> = entry.split(',').collect();
                 if parts.len() >= 5 {
@@ -75,10 +75,10 @@ fn parse_server_message(msg: &str, _: &str) -> Option<(GameMap, Vec<Player>)> {
                     let y = parts[2].parse().unwrap_or(0.0);
                     let rotation = parts[3].parse().unwrap_or(0.0);
                     let health = parts[4].parse().unwrap_or(100);
-                    println!(
-                        "[Spawn] Player: {}, X: {:.2}, Y: {:.2}, Rotation: {:.2}, Health: {}\n",
-                        name, x, y, rotation, health
-                    ); // Debug print
+                    // println!(
+                    //     "[Spawn] Player: {}, X: {:.2}, Y: {:.2}, Rotation: {:.2}, Health: {}\n",
+                    //     name, x, y, rotation, health
+                    // ); // Debug print
                     players.push(Player {
                         name,
                         x,
@@ -93,9 +93,9 @@ fn parse_server_message(msg: &str, _: &str) -> Option<(GameMap, Vec<Player>)> {
         }
     }
 
-    for p in &players {
-        println!("-> Player from server: '{}'", p.name);
-    }
+    // for p in &players {
+    //     println!("-> Player from server: '{}'", p.name);
+    // }
 
     if !grid.is_empty() && width > 0 && height > 0 {
         Some((
@@ -167,9 +167,10 @@ fn get_difficulty() -> u8 {
     }
 }
 
+#[allow(unused_assignments)]
 fn main() -> Result<(), String> {
     let ip = get_valid_ip();
-    let username = get_valid_username();
+    let mut username = String::new(); // Declare username here
 
     // Bind to a local socket and connect to the server
     let socket = UdpSocket::bind("0.0.0.0:0").expect("❌ Failed to bind to local socket");
@@ -235,40 +236,49 @@ fn main() -> Result<(), String> {
         // was the one who initiated map generation.
     }
 
-    let join_msg = format!("Join:{}:{}", username, difficulty);
-    socket.send(join_msg.as_bytes()).ok();
+    // --- Start of the username input loop ---
+    'username_loop: loop {
+        username = get_valid_username(); // Get username inside the loop
 
-    // Wait for welcome or error response (existing logic)
-    // ... (rest of your main function remains the same)
-    loop {
-        match socket.recv(&mut buf) {
-            Ok(size) => {
-                let msg = String::from_utf8_lossy(&buf[..size]);
-                if msg.starts_with("Welcome:") {
-                    println!("✅ Connected to server as '{}'", username);
-                    break;
-                } else if msg.starts_with("Error:UsernameTaken") {
-                    println!("❌ That username is already taken.");
-                    return Err("Username taken".into());
-                } else if msg.starts_with("Error:UsernameEmpty") {
-                    println!("❌ Username cannot be empty.");
-                    return Err("Username empty".into());
-                } else if msg.starts_with("ServerFull") {
-                    println!("❌ Server is full. Try again later.");
-                    return Err("Server full".into());
-                } else {
-                    println!("⚠️ Received unexpected message during join: {}", msg);
+        let join_msg = format!("Join:{}:{}", username, difficulty);
+        socket.send(join_msg.as_bytes()).ok();
+
+        // Wait for welcome or error response
+        loop {
+            match socket.recv(&mut buf) {
+                Ok(size) => {
+                    let msg = String::from_utf8_lossy(&buf[..size]);
+                    if msg.starts_with("Welcome:") {
+                        println!("✅ Connected to server as '{}'", username);
+                        break 'username_loop; // Successfully joined, break out of username loop
+                    } else if msg.starts_with("Error:UsernameTaken") {
+                        println!("❌ That username is already taken. Please choose another.");
+                        // This will cause the outer 'username_loop to re-iterate
+                        continue 'username_loop;
+                    } else if msg.starts_with("Error:UsernameEmpty") {
+                        println!("❌ Username cannot be empty. Please choose another.");
+                        continue 'username_loop;
+                    } else if msg.starts_with("ServerFull") {
+                        println!("❌ Server is full. Try again later.");
+                        return Err("Server full".into()); // Exit if server is full
+                    } else {
+                        println!("⚠️ Received unexpected message during join: {}", msg);
+                        // For other unexpected messages during join, you might want to retry username or exit
+                        // For now, let's assume it's a transient issue and retry username.
+                        continue 'username_loop;
+                    }
+                }
+                Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                Err(e) => {
+                    println!("❌ Error receiving response during join: {}", e);
+                    return Err("Connection failed during join".into()); // Exit on critical connection error
                 }
             }
-            Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                std::thread::sleep(Duration::from_millis(100));
-            }
-            Err(e) => {
-                println!("❌ Error receiving response: {}", e);
-                return Err("Connection failed".into());
-            }
         }
-    }
+    } // --- End of the username input loop ---
+
     // === SDL2 Setup ===
     let sdl_context = sdl2::init()?;
     let video = sdl_context.video()?;
@@ -293,14 +303,14 @@ fn main() -> Result<(), String> {
     let mut fps = 0;
     let mut last_fps_time = Instant::now();
     let mut last_frame_time = Instant::now(); // For delta_time calculation
-    let mut last_time = std::time::Instant::now();
     let mut active_alerts: Vec<Alert> = Vec::new();
-    let current_time = std::time::Instant::now();
-    let delta_time = current_time.duration_since(last_time).as_secs_f32();
+    //let delta_time = current_time.duration_since(last_time).as_secs_f32();
     let mut killed = false;
+    let mut is_winner = false;
 
-    last_time = current_time;
-    let killed_at = std::time::Instant::now();
+    // NEW: Variable to control the game loop for the eliminated player
+    let mut game_active = true;
+
     'running: loop {
         let current_frame_time = Instant::now();
         let delta_time = current_frame_time
@@ -320,55 +330,64 @@ fn main() -> Result<(), String> {
                     repeat,
                     ..
                 } => {
-                    // Always add key to set, regardless of repeat status
-                    keys_pressed.insert(key);
+                    // Allow exiting anytime with Q
+                    if key == Keycode::Q {
+                        let _ = socket.send(b"Exit"); // Notify server we're leaving
+                        break 'running;
+                    }
 
-                    // Handle projectile firing only on initial press (no repeat)
-                    if key == Keycode::Space && !repeat {
-                        if let Some(_) = map {
-                            if let Some(player_idx) =
-                                players.iter().position(|p| p.name == username)
-                            {
-                                let current_player = &mut players[player_idx];
+                    // Only process game input if game is active
+                    if game_active {
+                        // Always add key to set, regardless of repeat status
+                        keys_pressed.insert(key);
 
-                                // Only create a projectile if the player is not already shooting
-                                if !current_player.is_shooting {
-                                    // NEW: Spawn projectile slightly in front of the player
-                                    let spawn_offset = 0.6; // This value should be slightly larger than player_hit_radius (0.4)
-                                    let px = current_player.x as f32 + 0.5;
-                                    let py = current_player.y as f32 + 0.5;
-                                    let fire_dir_x = current_player.rotation.cos();
-                                    let fire_dir_y = current_player.rotation.sin();
-                                    let max_projectile_range = 20.0; // Same as max_render_depth for now
+                        // Handle projectile firing only on initial press (no repeat)
+                        if key == Keycode::Space && !repeat {
+                            if let Some(_) = map {
+                                if let Some(player_idx) =
+                                    players.iter().position(|p| p.name == username)
+                                {
+                                    let current_player = &mut players[player_idx];
 
-                                    let start_x = px + fire_dir_x * spawn_offset;
-                                    let start_y = py + fire_dir_y * spawn_offset;
+                                    // Only create a projectile if the player is not already shooting
+                                    if !current_player.is_shooting {
+                                        // NEW: Spawn projectile slightly in front of the player
+                                        let spawn_offset = 0.6; // This value should be slightly larger than player_hit_radius (0.4)
+                                        let px = current_player.x as f32 + 0.5;
+                                        let py = current_player.y as f32 + 0.5;
+                                        let fire_dir_x = current_player.rotation.cos();
+                                        let fire_dir_y = current_player.rotation.sin();
+                                        let max_projectile_range = 20.0; // Same as max_render_depth for now
 
-                                    let new_projectile = Projectile::new(
-                                        start_x, // Updated start X
-                                        start_y, // Updated start Y
-                                        fire_dir_x,
-                                        fire_dir_y,
-                                        max_projectile_range,
-                                        Color::RGB(255, 165, 0), // Orange color for projectile
-                                        username.clone(),
-                                    );
-                                    active_projectiles.push(new_projectile);
-                                    current_player.is_shooting = true; // Mark player as shooting
-                                    println!("Fired projectile!");
-                                    let msg = format!(
-                                        "Shoot:{:.2}:{:.2}:{:.2}:{:.2}:{:.2}:{}:{}:{}:{}",
-                                        start_x,
-                                        start_y,
-                                        fire_dir_x,
-                                        fire_dir_y,
-                                        max_projectile_range,
-                                        255,
-                                        165,
-                                        0,
-                                        username
-                                    );
-                                    socket.send(msg.as_bytes()).ok();
+                                        let start_x = px + fire_dir_x * spawn_offset;
+                                        let start_y = py + fire_dir_y * spawn_offset;
+
+                                        let new_projectile = Projectile::new(
+                                            start_x, // Updated start X
+                                            start_y, // Updated start Y
+                                            fire_dir_x,
+                                            fire_dir_y,
+                                            max_projectile_range,
+                                            Color::RGB(255, 165, 0), // Orange color for projectile
+                                            username.clone(),
+                                        );
+                                        active_projectiles.push(new_projectile);
+                                        current_player.is_shooting = true; // Mark player as shooting
+                                        println!("Fired projectile!");
+                                        let msg = format!(
+                                            "Shoot:{:.2}:{:.2}:{:.2}:{:.2}:{:.2}:{}:{}:{}:{}",
+                                            start_x,
+                                            start_y,
+                                            fire_dir_x,
+                                            fire_dir_y,
+                                            max_projectile_range,
+                                            255,
+                                            165,
+                                            0,
+                                            username
+                                        );
+                                        socket.send(msg.as_bytes()).ok();
+                                    }
                                 }
                             }
                         }
@@ -377,12 +396,14 @@ fn main() -> Result<(), String> {
                 Event::KeyUp {
                     keycode: Some(key), ..
                 } => {
-                    keys_pressed.remove(&key); // Remove key from set when released
+                    if game_active {
+                        keys_pressed.remove(&key); // Remove key from set when released
 
-                    // Reset shooting state when spacebar is released
-                    if key == Keycode::Space {
-                        if let Some(player_idx) = players.iter().position(|p| p.name == username) {
-                            players[player_idx].is_shooting = false;
+                        // Reset shooting state when spacebar is released
+                        if key == Keycode::Space {
+                            if let Some(player_idx) = players.iter().position(|p| p.name == username) {
+                                players[player_idx].is_shooting = false;
+                            }
                         }
                     }
                 }
@@ -391,71 +412,76 @@ fn main() -> Result<(), String> {
         }
 
         // === Game Logic Update (Player Movement/Rotation based on held keys) ===
-        if let Some(ref mut current_map) = map {
-            if let Some(player_idx) = players.iter().position(|p| p.name == username) {
-                let current_player = &mut players[player_idx];
-                let mut player_moved_or_rotated = false; // Flag to track if we need to send an update
-                let mut dir = "";
-                // Process movement inputs
-                if !killed {
-                    if keys_pressed.contains(&Keycode::W) {
-                        if current_player.update("Move:UP", current_map) {
-                            player_moved_or_rotated = true;
-                            dir = "UP";
+        // Only update player movement if the game is active for this client
+        if game_active {
+            if let Some(ref mut current_map) = map {
+                if let Some(player_idx) = players.iter().position(|p| p.name == username) {
+                    let current_player = &mut players[player_idx];
+                    let mut player_moved_or_rotated = false; // Flag to track if we need to send an update
+                    let mut dir = "";
+                    // Process movement inputs
+                    if !killed { // This 'killed' flag is redundant if 'game_active' correctly handles game state. Consider unifying.
+                        if keys_pressed.contains(&Keycode::W) {
+                            if current_player.update("Move:UP", current_map) {
+                                player_moved_or_rotated = true;
+                                dir = "UP";
+                            }
                         }
-                    }
-                    if keys_pressed.contains(&Keycode::S) {
-                        if current_player.update("Move:DOWN", current_map) {
-                            player_moved_or_rotated = true;
-                            dir = "DOWN";
+                        if keys_pressed.contains(&Keycode::S) {
+                            if current_player.update("Move:DOWN", current_map) {
+                                player_moved_or_rotated = true;
+                                dir = "DOWN";
+                            }
                         }
-                    }
-                    if keys_pressed.contains(&Keycode::A) {
-                        if current_player.update("Move:LEFT", current_map) {
-                            player_moved_or_rotated = true;
-                            dir = "LEFT";
+                        if keys_pressed.contains(&Keycode::A) {
+                            if current_player.update("Move:LEFT", current_map) {
+                                player_moved_or_rotated = true;
+                                dir = "LEFT";
+                            }
                         }
-                    }
-                    if keys_pressed.contains(&Keycode::D) {
-                        if current_player.update("Move:RIGHT", current_map) {
-                            player_moved_or_rotated = true;
-                            dir = "RIGHT";
+                        if keys_pressed.contains(&Keycode::D) {
+                            if current_player.update("Move:RIGHT", current_map) {
+                                player_moved_or_rotated = true;
+                                dir = "RIGHT";
+                            }
                         }
-                    }
 
-                    // Process rotation inputs
-                    if keys_pressed.contains(&Keycode::Q) {
-                        if current_player.update("Rotate:LEFT", current_map) {
-                            player_moved_or_rotated = true;
+                        // Process rotation inputs
+                        if keys_pressed.contains(&Keycode::Q) {
+                            if current_player.update("Rotate:LEFT", current_map) {
+                                player_moved_or_rotated = true;
+                            }
                         }
-                    }
-                    // Handle 'E' and 'R' for Rotate:RIGHT
-                    if keys_pressed.contains(&Keycode::E) || keys_pressed.contains(&Keycode::R) {
-                        if current_player.update("Rotate:RIGHT", current_map) {
-                            player_moved_or_rotated = true;
+                        // Handle 'E' and 'R' for Rotate:RIGHT
+                        if keys_pressed.contains(&Keycode::E) || keys_pressed.contains(&Keycode::R) {
+                            if current_player.update("Rotate:RIGHT", current_map) {
+                                player_moved_or_rotated = true;
+                            }
                         }
-                    }
 
-                    // Send update to server only if player moved or rotated
-                    if player_moved_or_rotated {
-                        let msg = format!(
-                            "Move:{}:{:.2}:{:.2}:{:.2}", // Using "Move" prefix for combined updates
-                            dir, current_player.x, current_player.y, current_player.rotation
-                        );
-                        socket.send(msg.as_bytes()).ok();
-                        // println!("Sent: {}", msg); // Uncomment for verbose debugging
+                        // Send update to server only if player moved or rotated
+                        if player_moved_or_rotated {
+                            let msg = format!(
+                                "Move:{}:{:.2}:{:.2}:{:.2}", // Using "Move" prefix for combined updates
+                                dir, current_player.x, current_player.y, current_player.rotation
+                            );
+                            socket.send(msg.as_bytes()).ok();
+                            // println!("Sent: {}", msg); // Uncomment for verbose debugging
+                        }
                     }
                 }
             }
         }
+
 
         // === Receive Data from Server ===
         let mut buf = [0u8; 4096];
         if let Ok(size) = socket.recv(&mut buf) {
             let msg = String::from_utf8_lossy(&buf[..size]);
             if !(msg.starts_with("Shoot:"))
-                && !msg.starts_with("Hit:")
-                && !msg.starts_with("Killed:")
+                && !msg.starts_with("YouWereHit:")
+                && !msg.starts_with("Eliminated:")
+                && !msg.starts_with("YouWin")
             {
                 let parsed = parse_server_message(&msg, &username);
                 if let Some((new_map, new_players)) = parsed {
@@ -465,13 +491,13 @@ fn main() -> Result<(), String> {
                     players = new_players; // Always update players
                     // Note: The server-sent `is_shooting` will likely not be accurate for client-side visual projectile.
                     // The client will manage its own `is_shooting` for local projectile creation.
-                    for p in &players {
-                        println!("-> Player from server: '{}'", p.name);
-                    }
+                    // for p in &players {
+                    //     println!("-> Player from server: '{}'", p.name);
+                    // }
                 }
             } else if let Some(data) = msg.strip_prefix("Shoot:") {
                 let parts: Vec<&str> = data.split(':').collect();
-                print!("[Received Shoot] -> {}\n", msg); // Debug print 
+                // print!("[Received Shoot] -> {}\n", msg); // Debug print
                 if parts.len() >= 5 {
                     let start_x = parts[0].parse().unwrap_or(0.0);
                     let start_y = parts[1].parse().unwrap_or(0.0);
@@ -506,37 +532,58 @@ fn main() -> Result<(), String> {
                     );
                     active_projectiles.push(projectile);
                 }
-            } else if msg.starts_with("Hit:") {
-                active_alerts.push(create_alert("you got a hit! health:50", AlertType::Info));
-            } else if msg.starts_with("Killed:") {
-                killed = true;
+            } else if msg.starts_with("YouWereHit:") {
+                active_alerts.push(create_alert("You got a hit!", AlertType::Info));
+            } else if let Some(elim_data) = msg.strip_prefix("Eliminated:") {
+                let eliminated_player_name = elim_data.trim().to_string();
+                println!("Player '{}' was eliminated!", eliminated_player_name);
+
+                // Remove the player from the local list
+                players.retain(|p| p.name != eliminated_player_name);
+                println!("Remaining players: {:?}", players.iter().map(|p| &p.name).collect::<Vec<&String>>());
+
+
+                // Create an alert for everyone
                 active_alerts.push(create_alert(
-                    &format!("you were killed!"),
+                    &format!("{} has been eliminated!", eliminated_player_name),
                     AlertType::Warning,
                 ));
-            } else if let Some(data) = msg.strip_prefix("Killed:") {
+
+                // If *this* client was eliminated, set game_active to false
+                if eliminated_player_name == username {
+                    game_active = false;
+                    println!("You were eliminated! Game Over.");
+                    killed = true; // Use the existing 'killed' flag for transition to game over screen
+                    // This will effectively stop player movement and shooting
+                }
+            } else if let Some(data) = msg.strip_prefix("YouKilled:") {
                 let parts: Vec<&str> = data.split(':').collect();
-                if parts.len() >= 2 {
-                    // let killer_name = parts[0].to_string();
+                if parts.len() >= 1 { // Changed from 2 to 1 as per example "YouKilled:victim_name"
                     let victim_name = parts[0].to_string();
                     active_alerts.push(create_alert(
-                        &format!(" you killed {}", victim_name),
+                        &format!("You killed {}!", victim_name),
                         AlertType::Info,
                     ));
                 }
-                
+            } else if msg.trim() == "YouWin" {
+                println!("🎉 You are the last player standing! You win!");
+                is_winner = true;
+                game_active = false;
             } else {
                 println!("⚠️ Received unexpected message: {}", msg);
             }
         }
         // === Game Logic Update (Projectiles) ===
-        if let Some(ref m) = map {
-            // Update all active projectiles
-            for projectile in active_projectiles.iter_mut() {
-                projectile.update(delta_time, m, &players);
+        // Only update projectiles if the game is active
+        if game_active {
+            if let Some(ref m) = map {
+                // Update all active projectiles
+                for projectile in active_projectiles.iter_mut() {
+                    projectile.update(delta_time, m, &players);
+                }
+                // Remove dead projectiles
+                active_projectiles.retain(|p| p.alive);
             }
-            // Remove dead projectiles
-            active_projectiles.retain(|p| p.alive);
         }
         active_alerts.retain_mut(|alert| alert.update(delta_time));
 
@@ -544,84 +591,118 @@ fn main() -> Result<(), String> {
         canvas.set_draw_color(Color::RGB(0, 0, 0));
         canvas.clear();
 
-        if let Some(ref m) = map {
-            if let Some(player) = players
-                .iter()
-                .find(|p| p.name.trim().eq_ignore_ascii_case(&username))
-            {
-                // Pass a slice instead of cloning the entire vector
-                // Pass active_projectiles to render_scene
-                // Render scene with alerts
+        if game_active {
+            if let Some(ref m) = map {
+                if let Some(player) = players
+                    .iter()
+                    .find(|p| p.name.trim().eq_ignore_ascii_case(&username))
+                {
+                    render_scene_with_alerts(
+                        &mut canvas,
+                        map.as_ref().unwrap(),
+                        &player,
+                        &players,
+                        &mut active_projectiles,
+                        &active_alerts,
+                        Some(&font), // Pass the font
+                    );
+                }
 
-                render_scene_with_alerts(
-                    &mut canvas,
-                    map.as_ref().unwrap(),
-                    &player,
-                    &players,
-                    &mut active_projectiles,
-                    &active_alerts,
-                    Some(&font), // Pass the font
-                );
-            }
+                // Draw MiniMap
+                let mini_size = 200;
+                let offset_x = 800 - mini_size - 20;
+                let offset_y = 600 - mini_size - 20;
+                let cell_w = mini_size as f32 / m.width as f32;
+                let cell_h = mini_size as f32 / m.height as f32;
 
-            // Draw MiniMap
-            let mini_size = 200;
-            let offset_x = 800 - mini_size - 20;
-            let offset_y = 600 - mini_size - 20;
-            let cell_w = mini_size as f32 / m.width as f32;
-            let cell_h = mini_size as f32 / m.height as f32;
+                canvas.set_draw_color(Color::RGB(20, 20, 20));
+                canvas
+                    .fill_rect(Rect::new(
+                        offset_x as i32,
+                        offset_y as i32,
+                        mini_size,
+                        mini_size,
+                    ))
+                    .ok();
 
-            canvas.set_draw_color(Color::RGB(20, 20, 20));
-            canvas
-                .fill_rect(Rect::new(
-                    offset_x as i32,
-                    offset_y as i32,
-                    mini_size,
-                    mini_size,
-                ))
-                .ok();
-
-            for (y, row) in m.grid.iter().enumerate() {
-                for (x, ch) in row.chars().enumerate() {
-                    if ch == '#' {
-                        canvas.set_draw_color(Color::RGB(100, 100, 100));
-                        let rect = Rect::new(
-                            (offset_x as f32 + x as f32 * cell_w) as i32,
-                            (offset_y as f32 + y as f32 * cell_h) as i32,
-                            (cell_w as u32).try_into().unwrap(),
-                            (cell_h as u32).try_into().unwrap(),
-                        );
-                        canvas.fill_rect(rect).ok();
+                for (y, row) in m.grid.iter().enumerate() {
+                    for (x, ch) in row.chars().enumerate() {
+                        if ch == '#' {
+                            canvas.set_draw_color(Color::RGB(100, 100, 100));
+                            let rect = Rect::new(
+                                (offset_x as f32 + x as f32 * cell_w) as i32,
+                                (offset_y as f32 + y as f32 * cell_h) as i32,
+                                (cell_w as u32).try_into().unwrap(),
+                                (cell_h as u32).try_into().unwrap(),
+                            );
+                            canvas.fill_rect(rect).ok();
+                        }
                     }
                 }
-            }
 
-            for p in &players {
-                canvas.set_draw_color(if p.name == username {
-                    Color::RGB(0, 255, 0)
-                } else {
-                    Color::RGB(255, 0, 0)
-                });
-                let rect = Rect::new(
-                    (offset_x as f32 + p.x as f32 * cell_w) as i32,
-                    (offset_y as f32 + p.y as f32 * cell_h) as i32,
-                    (cell_w as u32).try_into().unwrap(),
-                    (cell_h as u32).try_into().unwrap(),
-                );
-                canvas.fill_rect(rect).ok();
-            }
+                for p in &players {
+                    canvas.set_draw_color(if p.name == username {
+                        Color::RGB(0, 255, 0)
+                    } else {
+                        Color::RGB(255, 0, 0)
+                    });
+                    let rect = Rect::new(
+                        (offset_x as f32 + p.x as f32 * cell_w) as i32,
+                        (offset_y as f32 + p.y as f32 * cell_h) as i32,
+                        (cell_w as u32).try_into().unwrap(),
+                        (cell_h as u32).try_into().unwrap(),
+                    );
+                    canvas.fill_rect(rect).ok();
+                }
 
-            // Draw Projectiles on MiniMap (Optional, for debugging)
-            for proj in active_projectiles.iter() {
-                canvas.set_draw_color(proj.color); // Use projectile's color
-                let rect = Rect::new(
-                    (offset_x as f32 + proj.x * cell_w) as i32,
-                    (offset_y as f32 + proj.y * cell_h) as i32,
-                    (cell_w as u32 / 2).max(1).try_into().unwrap(), // Smaller dot
-                    (cell_h as u32 / 2).max(1).try_into().unwrap(), // Smaller dot
-                );
-                canvas.fill_rect(rect).ok();
+                // Draw Projectiles on MiniMap (Optional, for debugging)
+                for proj in active_projectiles.iter() {
+                    canvas.set_draw_color(proj.color); // Use projectile's color
+                    let rect = Rect::new(
+                        (offset_x as f32 + proj.x * cell_w) as i32,
+                        (offset_y as f32 + proj.y * cell_h) as i32,
+                        (cell_w as u32 / 2).max(1).try_into().unwrap(), // Smaller dot
+                        (cell_h as u32 / 2).max(1).try_into().unwrap(), // Smaller dot
+                    );
+                    canvas.fill_rect(rect).ok();
+                }
             }
+        } else {
+            canvas.set_draw_color(Color::RGB(0, 0, 0));
+            canvas.clear();
+
+            // Set message and color based on game outcome
+            let (main_text, main_color) = if is_winner {
+                ("YOU WIN!", Color::RGB(0, 255, 0)) // Green
+            } else {
+                ("GAME OVER!", Color::RGB(255, 0, 0)) // Red
+            };
+
+            // Render main message
+            let main_surface = font
+                .render(main_text)
+                .blended(main_color)
+                .map_err(|e| e.to_string())?;
+            let main_texture = texture_creator
+                .create_texture_from_surface(&main_surface)
+                .map_err(|e| e.to_string())?;
+            let TextureQuery { width, height, .. } = main_texture.query();
+            let main_rect = Rect::new((800 - width) as i32 / 2, (600 - height) as i32 / 2 - 30, width, height);
+            canvas.copy(&main_texture, None, Some(main_rect)).ok();
+
+            // Render exit message (shared)
+            let exit_message = "Press q to exit..";
+            let exit_surface = font
+                .render(exit_message)
+                .blended(Color::RGB(200, 200, 200))
+                .map_err(|e| e.to_string())?;
+            let exit_texture = texture_creator
+                .create_texture_from_surface(&exit_surface)
+                .map_err(|e| e.to_string())?;
+            let TextureQuery { width: exit_w, height: exit_h, .. } = exit_texture.query();
+            let exit_rect = Rect::new((800 - exit_w) as i32 / 2, (600 - exit_h) as i32 / 2 + 30, exit_w, exit_h);
+            canvas.copy(&exit_texture, None, Some(exit_rect)).ok();
+
         }
 
         // === FPS Calculation ===
@@ -647,22 +728,6 @@ fn main() -> Result<(), String> {
         canvas.copy(&texture, None, Some(target)).ok();
 
         canvas.present();
-        if killed {
-            let elapsed = killed_at.elapsed();
-            if elapsed.as_secs_f32() > 10.0 && elapsed.as_secs_f32() < 10.0 {
-                // Show alert 2 seconds before exit
-                active_alerts.push(create_alert(
-                    "Exiting game in 2 seconds...",
-                    AlertType::Warning,
-                ));
-            }
-            if elapsed.as_secs_f32() > 15.0 {
-                std::process::exit(0);
-            }
-        }
-
-        // Removed fixed sleep, relying on delta_time for updates and letting CPU run as fast as possible
-        // std::thread::sleep(Duration::from_millis(16)); // ~60 FPS
     }
 
     Ok(())

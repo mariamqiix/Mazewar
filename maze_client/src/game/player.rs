@@ -1,4 +1,8 @@
 use crate::GameMap;
+use crate::game::raycaster::raycast_for_projectile_range; // Import the raycasting function
+use crate::game::projectile::Projectile; // Import the Projectile struct
+use sdl2::pixels::Color; // Needed for projectile color
+
 #[derive(Debug, Clone)]
 pub struct Player {
     pub name: String,
@@ -7,120 +11,8 @@ pub struct Player {
     pub rotation: f32,
     pub health: u32,
     pub alive: bool,
-    pub is_shooting: bool, // <-- New field
+    pub is_shooting: bool,
 }
-
-// impl Player {
-//     // pub fn new(name: &str, x: f32, y: f32) -> Self {
-//     //     Player {
-//     //         name: name.to_string(),
-//     //         x,
-//     //         y,
-//     //         rotation: 0.0,
-//     //         health: 100,
-//     //         alive: true,
-//     //     }
-//     // }
-// }
-
-// impl Player {
-//     pub fn update(&mut self, command: &str, map: &GameMap) -> bool {
-//         let move_speed = 0.1;
-//         let rotate_speed = 0.5_f32.to_radians();
-
-//         let is_walkable = |new_x: f32, new_y: f32| -> bool {
-//             // Convert floating point coordinates to grid indices
-//             let grid_x = new_x.floor() as i32;
-//             let grid_y = new_y.floor() as i32;
-
-//             // Check bounds
-//             if grid_x < 0 || grid_y < 0 {
-//                 return false;
-//             }
-
-//             let grid_x = grid_x as usize;
-//             let grid_y = grid_y as usize;
-
-//             // Check if coordinates are within map bounds
-//             if grid_y >= map.grid.len() || grid_x >= map.grid[grid_y].len() {
-//                 return false;
-//             }
-
-//             // Check if the cell is walkable (empty space)
-//             map.grid[grid_y].chars().nth(grid_x) == Some(' ')
-//         };
-
-//         match command {
-//             "Move:UP" => {
-//                 let dx = self.rotation.cos() * move_speed;
-//                 let dy = self.rotation.sin() * move_speed;
-//                 let new_x = self.x + dx;
-//                 let new_y = self.y + dy;
-//                 if is_walkable(new_x, new_y) {
-//                     self.x = new_x;
-//                     self.y = new_y;
-//                     return true;
-//                 }
-//             }
-//             "Move:DOWN" => {
-//                 let dx = -self.rotation.cos() * move_speed;
-//                 let dy = -self.rotation.sin() * move_speed;
-//                 let new_x = self.x + dx;
-//                 let new_y = self.y + dy;
-//                 if is_walkable(new_x, new_y) {
-//                     self.x = new_x;
-//                     self.y = new_y;
-//                     return true;
-//                 }
-//             }
-//             "Move:LEFT" => {
-//                 let angle = self.rotation - std::f32::consts::FRAC_PI_2;
-//                 let dx = angle.cos() * move_speed;
-//                 let dy = angle.sin() * move_speed;
-//                 let new_x = self.x + dx;
-//                 let new_y = self.y + dy;
-//                 if is_walkable(new_x, new_y) {
-//                     self.x = new_x;
-//                     self.y = new_y;
-//                     return true;
-//                 }
-//             }
-//             "Move:RIGHT" => {
-//                 let angle = self.rotation + std::f32::consts::FRAC_PI_2;
-//                 let dx = angle.cos() * move_speed;
-//                 let dy = angle.sin() * move_speed;
-//                 let new_x = self.x + dx;
-//                 let new_y = self.y + dy;
-//                 if is_walkable(new_x, new_y) {
-//                     self.x = new_x;
-//                     self.y = new_y;
-//                     return true;
-//                 }
-//             }
-
-//             "Rotate:LEFT" => {
-//                 self.rotation -= rotate_speed;
-//                 if self.rotation < 0.0 {
-//                     self.rotation += 2.0 * std::f32::consts::PI;
-//                 }
-//             }
-//             "Rotate:RIGHT" => {
-//                 self.rotation += rotate_speed;
-//                 if self.rotation >= 2.0 * std::f32::consts::PI {
-//                     self.rotation -= 2.0 * std::f32::consts::PI;
-//                 }
-//             }
-//             "Shoot" => {
-//                 println!("{} shot!", self.name);
-//             }
-//             _ => {
-//                 println!("Unknown command: {}", command);
-//             }
-//         }
-
-//         false
-//     }
-// }
 
 impl Player {
     pub fn update(&mut self, command: &str, map: &mut GameMap) -> bool {
@@ -137,43 +29,51 @@ impl Player {
 
         match command {
             "Move:UP" => {
-                let new_y = (self.y - move_speed).floor() as isize;
-                let x = self.x.round() as isize;
-                if is_walkable(x, new_y) {
-                    self.y -= move_speed;
+                let potential_new_y = self.y - move_speed;
+                let target_grid_y = potential_new_y.floor() as isize;
+                let current_grid_x = self.x.floor() as isize;
+
+                if is_walkable(current_grid_x, target_grid_y) {
+                    self.y = potential_new_y;
                     return true;
                 } else {
-                    self.y = self.y.floor();
+                    self.y = (target_grid_y + 1) as f32;
                 }
             }
             "Move:DOWN" => {
-                let new_y = (self.y + move_speed).ceil() as isize;
-                let x = self.x.round() as isize;
-                if is_walkable(x, new_y) {
-                    self.y += move_speed;
+                let potential_new_y = self.y + move_speed;
+                let target_grid_y = potential_new_y.ceil() as isize;
+                let current_grid_x = self.x.floor() as isize;
+
+                if is_walkable(current_grid_x, target_grid_y) {
+                    self.y = potential_new_y;
                     return true;
                 } else {
-                    self.y = self.y.ceil();
+                    self.y = target_grid_y as f32 - 1.0;
                 }
             }
             "Move:LEFT" => {
-                let new_x = (self.x - move_speed).floor() as isize;
-                let y = self.y.round() as isize;
-                if is_walkable(new_x, y) {
-                    self.x -= move_speed;
+                let potential_new_x = self.x - move_speed;
+                let target_grid_x = potential_new_x.floor() as isize;
+                let current_grid_y = self.y.floor() as isize;
+
+                if is_walkable(target_grid_x, current_grid_y) {
+                    self.x = potential_new_x;
                     return true;
                 } else {
-                    self.x = self.x.floor();
+                    self.x = (target_grid_x + 1) as f32;
                 }
             }
             "Move:RIGHT" => {
-                let new_x = (self.x + move_speed).ceil() as isize;
-                let y = self.y.round() as isize;
-                if is_walkable(new_x, y) {
-                    self.x += move_speed;
+                let potential_new_x = self.x + move_speed;
+                let target_grid_x = potential_new_x.ceil() as isize;
+                let current_grid_y = self.y.floor() as isize;
+
+                if is_walkable(target_grid_x, current_grid_y) {
+                    self.x = potential_new_x;
                     return true;
                 } else {
-                    self.x = self.x.ceil();
+                    self.x = target_grid_x as f32 - 1.0;
                 }
             }
             "Rotate:LEFT" => {
@@ -189,8 +89,11 @@ impl Player {
                 }
             }
             "Shoot" => {
-                self.shoot(map);
-                self.is_shooting = true; // Set shooting state
+                // The actual projectile creation will happen in the main game loop
+                // after this function returns, as it needs access to all_players
+                // and the active_projectiles collection.
+                self.is_shooting = true; // Signal that the player is attempting to shoot
+                return true; // Indicate that a shoot command was processed
             }
             _ => {
                 println!("Unknown command: {}", command);
@@ -200,44 +103,50 @@ impl Player {
         false
     }
 
-    fn shoot(&self, map: &mut GameMap) {
-        let max_length = 5; // Fire line length
-        let step = 1.0;
+    /// Creates and returns a new Projectile based on the player's current state.
+    /// This function performs a raycast to determine the projectile's maximum range.
+    ///
+    /// # Arguments
+    /// * `map` - A reference to the game map for wall collision detection.
+    /// * `all_players` - A slice of all players in the game for player collision detection.
+    ///
+    /// # Returns
+    /// A new `Projectile` instance.
+    pub fn shoot(&self, map: &GameMap, all_players: &[Player]) -> Projectile {
+        // Projectile starts from player's center (adjust offset for gun barrel if desired)
+        let projectile_start_x = self.x + 0.5;
+        let projectile_start_y = self.y + 0.5;
 
-        // Flip the direction by negating the cosine and sine
-        let dir_x = -self.rotation.cos();
-        let dir_y = -self.rotation.sin();
+        // Projectile direction is opposite of player's rotation (as per your current rendering/shooting logic)
+        let proj_dir_x = -self.rotation.cos();
+        let proj_dir_y = -self.rotation.sin();
 
-        for i in 1..=max_length {
-            let ray_x = self.x + dir_x * step * (i as f32);
-            let ray_y = self.y + dir_y * step * (i as f32);
+        // Define a sufficiently large distance for the initial raycast,
+        // ensuring it covers the entire playable area or beyond.
+        let initial_max_check_distance = 100.0; // Units
 
-            let grid_x = ray_x.round() as isize;
-            let grid_y = ray_y.round() as isize;
+        // Use the raycast_for_projectile_range function to find the actual maximum range
+        // based on the first wall or player hit.
+        let actual_max_range = raycast_for_projectile_range(
+            projectile_start_x,
+            projectile_start_y,
+            proj_dir_x,
+            proj_dir_y,
+            map,
+            all_players,
+            &self.name.clone(), // Pass the owner's name to prevent self-collision
+            initial_max_check_distance,
+        );
 
-            if grid_y < 0
-                || grid_y >= map.grid.len() as isize
-                || grid_x < 0
-                || grid_x >= map.grid[grid_y as usize].len() as isize
-            {
-                break;
-            }
-
-            if map.grid[grid_y as usize].chars().nth(grid_x as usize) != Some(' ') {
-                break;
-            }
-
-            let row = &mut map.grid[grid_y as usize];
-            let mut chars: Vec<char> = row.chars().collect();
-            chars[grid_x as usize] = 'F';
-            map.grid[grid_y as usize] = chars.into_iter().collect();
-
-            println!("{} shot fire at ({}, {})", self.name, grid_x, grid_y);
-        }
-
-        // Optional: print the map
-        for row in &map.grid {
-            println!("{}", row);
-        }
+        // Create and return the new Projectile with the dynamically determined max_range.
+        Projectile::new(
+            projectile_start_x,
+            projectile_start_y,
+            proj_dir_x,
+            proj_dir_y,
+            actual_max_range,
+            Color::RGB(255, 165, 0), // Example: Orange projectile color
+            self.name.clone(),
+        )
     }
 }
