@@ -1,8 +1,0 @@
-/home/gaith/multiplayer-fps/old_files/target/debug/deps/libweezl-f188ba3de686ecc6.rmeta: /home/gaith/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/weezl-0.1.10/src/lib.rs /home/gaith/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/weezl-0.1.10/src/decode.rs /home/gaith/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/weezl-0.1.10/src/encode.rs /home/gaith/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/weezl-0.1.10/src/error.rs
-
-/home/gaith/multiplayer-fps/old_files/target/debug/deps/weezl-f188ba3de686ecc6.d: /home/gaith/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/weezl-0.1.10/src/lib.rs /home/gaith/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/weezl-0.1.10/src/decode.rs /home/gaith/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/weezl-0.1.10/src/encode.rs /home/gaith/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/weezl-0.1.10/src/error.rs
-
-/home/gaith/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/weezl-0.1.10/src/lib.rs:
-/home/gaith/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/weezl-0.1.10/src/decode.rs:
-/home/gaith/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/weezl-0.1.10/src/encode.rs:
-/home/gaith/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/weezl-0.1.10/src/error.rs:
