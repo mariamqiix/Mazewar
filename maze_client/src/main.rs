@@ -18,6 +18,7 @@ use sdl2::render::TextureCreator;
 use sdl2::render::TextureQuery;
 use sdl2::ttf::Font;
 use sdl2::video::WindowContext;
+use crate::game::raycaster::raycast_for_projectile_range;
 
 use crate::game::raycaster::{Alert, AlertType, create_alert, render_scene_with_alerts};
 
@@ -28,7 +29,7 @@ fn parse_server_message(msg: &str, _: &str) -> Option<(GameMap, Vec<Player>)> {
     let mut players: Vec<Player> = Vec::new();
 
     for line in msg.lines() {
-        println!("[Received] -> {}", line); // Debug print
+        //println!("[Received] -> {}", line); // Debug print
         if let Some(raw) = line.strip_prefix("Maze:") {
             let mut parts = raw.split('|');
             if let Some(dim) = parts.next() {
@@ -343,11 +344,11 @@ fn main() -> Result<(), String> {
 
                         // Handle projectile firing only on initial press (no repeat)
                         if key == Keycode::Space && !repeat {
-                            if let Some(_) = map {
+                            if let Some(ref current_map) = map {
                                 if let Some(player_idx) =
                                     players.iter().position(|p| p.name == username)
                                 {
-                                    let current_player = &mut players[player_idx];
+                                    let current_player = &players[player_idx];
 
                                     // Only create a projectile if the player is not already shooting
                                     if !current_player.is_shooting {
@@ -357,7 +358,18 @@ fn main() -> Result<(), String> {
                                         let py = current_player.y as f32 + 0.5;
                                         let fire_dir_x = current_player.rotation.cos();
                                         let fire_dir_y = current_player.rotation.sin();
-                                        let max_projectile_range = 20.0; // Same as max_render_depth for now
+                                        //let max_projectile_range = 20.0; // Same as max_render_depth for now
+
+                                        let max_projectile_range = raycast_for_projectile_range(
+                                            px,
+                                            py,
+                                            fire_dir_x,
+                                            fire_dir_y,
+                                            &current_map,
+                                            &players,
+                                            &current_player.name.clone(), // Pass the owner's name to prevent self-collision
+                                            100000.0,
+                                        );
 
                                         let start_x = px + fire_dir_x * spawn_offset;
                                         let start_y = py + fire_dir_y * spawn_offset;
@@ -372,7 +384,7 @@ fn main() -> Result<(), String> {
                                             username.clone(),
                                         );
                                         active_projectiles.push(new_projectile);
-                                        current_player.is_shooting = true; // Mark player as shooting
+                                        //current_player.is_shooting = true; // Mark player as shooting
                                         println!("Fired projectile!");
                                         let msg = format!(
                                             "Shoot:{:.2}:{:.2}:{:.2}:{:.2}:{:.2}:{}:{}:{}:{}",

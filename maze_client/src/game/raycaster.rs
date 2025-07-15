@@ -194,7 +194,11 @@ pub fn render_scene(
             }
 
             if map.is_wall(test_x as usize, test_y as usize) {
-                let corrected_dist = (dist * (ray_angle - pa).cos()).max(0.0001);
+                let mut angle_diff = ray_angle - pa;
+                while angle_diff > std::f32::consts::PI { angle_diff -= 2.0 * std::f32::consts::PI; }
+                while angle_diff < -std::f32::consts::PI { angle_diff += 2.0 * std::f32::consts::PI; }
+
+                let corrected_dist = (dist * angle_diff.cos()).max(0.0001);
                 let wall_height = (screen_h as f32 / corrected_dist).round() as u32;
 
                 let shade = ((255.0 / (1.0 + corrected_dist * corrected_dist * 0.1)).min(255.0)) as u8;
