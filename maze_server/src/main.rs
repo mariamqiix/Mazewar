@@ -28,6 +28,13 @@ impl Game {
         self.map = None;
         self.difficulty = None;
     }
+    fn remove_player(&mut self, addr: &SocketAddr) {
+        if let Some(player) = self.players.remove(addr) {
+            println!("➖ Player '{}' ({}) removed from game.", player.name, addr);
+        } else {
+            println!("⚠️ Attempted to remove non-existent player at {}", addr);
+        }
+    }
 }
 
 fn main() -> std::io::Result<()> {
@@ -71,7 +78,6 @@ fn main() -> std::io::Result<()> {
             match socket_recv.recv_from(&mut buf) {
                 Ok((amt, src)) => {
                     if let Ok(msg) = std::str::from_utf8(&buf[..amt]) {
-                        println!("[Received] {}: {}", src, msg);
                         let msg = msg.trim().to_string();
                         let mut game = game_recv.lock().unwrap(); // Lock the game state
                         handle_message(&socket_recv, &mut game, &src, &msg);
@@ -284,7 +290,6 @@ fn handle_message(socket: &UdpSocket, game: &mut Game, src: &SocketAddr, msg: &s
         }
         m if m.starts_with("Move:") => {
             let parts: Vec<&str> = m.trim_start_matches("Move:").split(':').collect();
-            print!("⚠️ Received Move message: {}", m); // Debug print
             if parts.len() == 4 {
                 let dir_str = parts[0];
                 let x = parts[1].parse::<f32>().unwrap_or(-1.0);
@@ -360,27 +365,35 @@ fn handle_message(socket: &UdpSocket, game: &mut Game, src: &SocketAddr, msg: &s
                     };
 
                     if hit {
+                        let mut killed = false;
                         if let Some(target) = game.players.get_mut(&addr) {
+                            let mut msg = format!("Hit:{}", target.name);
                             println!("🎯 Player '{}' hit '{}'!", shooter_name, target.name);
-                            target.take_damage(100);
+                            target.take_damage(50);
                             if target.health == 0 {
                                 println!(
                                     "💀 Player '{}' was eliminated by '{}'. Respawning...",
                                     target.name, shooter_name
                                 );
-                                target.respawn(shooter_x, shooter_y); // Respawn at shooter's old position for now
-                            }
-                            let msg = format!("Hit:{}", target.name);
+                                killed = true;
+                                msg = format!("Killed:{}", target.name);
+                            } 
                             if let Err(e) = socket.send_to(msg.as_bytes(), &addr) {
                                 eprintln!("❌ Error sending 'Hit' message to {}: {}", addr, e);
                             }
+                            if killed {
+                                game.players.remove(&addr);
+                                
+                            }
                         }
-                        if let Some(s) = game.players.get_mut(src) {
-                            s.add_kill();
-                            println!(
-                                "➕ Player '{}' gained a kill. Total kills: {}",
-                                s.name, s.kills
-                            );
+                        if killed {
+                            if let Some(s) = game.players.get_mut(src) {
+                                s.add_kill();
+                                println!(
+                                    "➕ Player '{}' gained a kill. Total kills: {}",
+                                    s.name, s.kills
+                                );
+                            }
                         }
                         broadcast_update_except(socket, game, *src);
                         break; // Only one hit per shot
@@ -400,14 +413,17 @@ fn handle_message(socket: &UdpSocket, game: &mut Game, src: &SocketAddr, msg: &s
                 }
                 broadcast_update_except(socket, game, *src); // Send a full update to reflect player count change
             }
-        },
+        }
         "IsMapGenerated" => {
             let map_status = if game.map.is_some() {
                 "MapStatus:true"
             } else {
                 "MapStatus:false"
             };
-            println!("❓ Client {} queried map status. Responding: {}", src, map_status);
+            println!(
+                "❓ Client {} queried map status. Responding: {}",
+                src, map_status
+            );
             if let Err(e) = socket.send_to(map_status.as_bytes(), src) {
                 eprintln!("❌ Error sending map status to {}: {}", src, e);
             }

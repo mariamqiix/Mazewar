@@ -2,10 +2,139 @@ use sdl2::pixels::Color;
 use sdl2::rect::Rect;
 use sdl2::render::Canvas;
 use sdl2::video::Window;
+use sdl2::ttf::{Font, Sdl2TtfContext}; // Add this import
 
 use crate::game::map::GameMap;
 use crate::game::player::Player;
 use crate::game::projectile::Projectile;
+
+// Add this struct to hold alert information
+pub struct Alert {
+    pub message: String,
+    pub duration: f32, // Duration in seconds
+    pub remaining_time: f32,
+    pub color: Color,
+}
+
+impl Alert {
+    pub fn new(message: String, duration: f32, color: Color) -> Self {
+        Alert {
+            message,
+            duration,
+            remaining_time: duration,
+            color,
+        }
+    }
+
+    pub fn update(&mut self, delta_time: f32) -> bool {
+        self.remaining_time -= delta_time;
+        self.remaining_time > 0.0
+    }
+}
+
+// Function to render text alert on screen
+pub fn render_alert(
+    canvas: &mut Canvas<Window>,
+    font: &Font,
+    alert: &Alert,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let (screen_w, screen_h) = canvas.output_size()?;
+    
+    // Create text surface
+    let surface = font.render(&alert.message)
+        .blended(alert.color)?;
+    
+    // Create texture from surface
+    let texture_creator = canvas.texture_creator();
+    let texture = texture_creator.create_texture_from_surface(&surface)?;
+    
+    // Get text dimensions
+    let text_width = surface.width();
+    let text_height = surface.height();
+    
+    // Calculate position (centered horizontally, upper third of screen)
+    let x = (screen_w - text_width) / 2;
+    let y = screen_h / 6;
+    
+    // Create semi-transparent background
+    let padding = 20;
+    let bg_rect = Rect::new(
+        x as i32 - padding,
+        y as i32 - padding,
+        text_width + (padding * 2) as u32,
+        text_height + (padding * 2) as u32,
+    );
+    
+    // Draw background with transparency effect
+    canvas.set_draw_color(Color::RGBA(0, 0, 0, 180));
+    canvas.fill_rect(bg_rect)?;
+    
+    // Draw border
+    canvas.set_draw_color(Color::RGBA(255, 255, 255, 200));
+    canvas.draw_rect(bg_rect)?;
+    
+    // Draw the text
+    let text_rect = Rect::new(x as i32, y as i32, text_width, text_height);
+    canvas.copy(&texture, None, text_rect)?;
+    
+    Ok(())
+}
+
+// Enhanced render_scene function with alert support
+pub fn render_scene_with_alerts(
+    canvas: &mut Canvas<Window>,
+    map: &GameMap,
+    player: &Player,
+    players: &[Player],
+    active_projectiles: &mut Vec<Projectile>,
+    alerts: &[Alert],
+    font: Option<&Font>, // Optional font for alerts
+) {
+    // First render the normal scene
+    render_scene(canvas, map, player, players, active_projectiles);
+    
+    // Then render alerts on top
+    if let Some(font) = font {
+        for alert in alerts {
+            if let Err(e) = render_alert(canvas, font, alert) {
+                eprintln!("Failed to render alert: {}", e);
+            }
+        }
+    }
+}
+
+// Convenience function to create common alert types
+pub fn create_alert(message: &str, alert_type: AlertType) -> Alert {
+    match alert_type {
+        AlertType::Info => Alert::new(
+            message.to_string(),
+            3.0,
+            Color::RGB(255, 255, 255),
+        ),
+        AlertType::Warning => Alert::new(
+            message.to_string(),
+            4.0,
+            Color::RGB(255, 255, 0),
+        ),
+        AlertType::Error => Alert::new(
+            message.to_string(),
+            5.0,
+            Color::RGB(255, 100, 100),
+        ),
+        AlertType::Success => Alert::new(
+            message.to_string(),
+            3.0,
+            Color::RGB(100, 255, 100),
+        ),
+    }
+}
+
+pub enum AlertType {
+    Info,
+    Warning,
+    Error,
+    Success,
+}
 
 // Enum to categorize different types of renderable sprites
 enum RenderableSprite<'a> {

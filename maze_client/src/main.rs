@@ -7,6 +7,7 @@ use game::raycaster;
 use std::collections::HashSet;
 use std::io::{self, Write};
 use std::net::{SocketAddr, UdpSocket};
+use std::process::exit;
 use std::time::{Duration, Instant};
 
 use sdl2::event::Event;
@@ -17,6 +18,8 @@ use sdl2::render::TextureCreator;
 use sdl2::render::TextureQuery;
 use sdl2::ttf::Font;
 use sdl2::video::WindowContext;
+
+use crate::game::raycaster::{Alert, AlertType, create_alert, render_scene_with_alerts};
 
 fn parse_server_message(msg: &str, _: &str) -> Option<(GameMap, Vec<Player>)> {
     let mut width = 0;
@@ -266,7 +269,6 @@ fn main() -> Result<(), String> {
             }
         }
     }
-
     // === SDL2 Setup ===
     let sdl_context = sdl2::init()?;
     let video = sdl_context.video()?;
@@ -291,7 +293,14 @@ fn main() -> Result<(), String> {
     let mut fps = 0;
     let mut last_fps_time = Instant::now();
     let mut last_frame_time = Instant::now(); // For delta_time calculation
+    let mut last_time = std::time::Instant::now();
+    let mut active_alerts: Vec<Alert> = Vec::new();
+    let current_time = std::time::Instant::now();
+    let delta_time = current_time.duration_since(last_time).as_secs_f32();
+    let mut killed = false;
 
+    last_time = current_time;
+    let killed_at = std::time::Instant::now();
     'running: loop {
         let current_frame_time = Instant::now();
         let delta_time = current_frame_time
@@ -388,52 +397,54 @@ fn main() -> Result<(), String> {
                 let mut player_moved_or_rotated = false; // Flag to track if we need to send an update
                 let mut dir = "";
                 // Process movement inputs
-                if keys_pressed.contains(&Keycode::W) {
-                    if current_player.update("Move:UP", current_map) {
-                        player_moved_or_rotated = true;
-                        dir = "UP";
+                if !killed {
+                    if keys_pressed.contains(&Keycode::W) {
+                        if current_player.update("Move:UP", current_map) {
+                            player_moved_or_rotated = true;
+                            dir = "UP";
+                        }
                     }
-                }
-                if keys_pressed.contains(&Keycode::S) {
-                    if current_player.update("Move:DOWN", current_map) {
-                        player_moved_or_rotated = true;
-                        dir = "DOWN";
+                    if keys_pressed.contains(&Keycode::S) {
+                        if current_player.update("Move:DOWN", current_map) {
+                            player_moved_or_rotated = true;
+                            dir = "DOWN";
+                        }
                     }
-                }
-                if keys_pressed.contains(&Keycode::A) {
-                    if current_player.update("Move:LEFT", current_map) {
-                        player_moved_or_rotated = true;
-                        dir = "LEFT";
+                    if keys_pressed.contains(&Keycode::A) {
+                        if current_player.update("Move:LEFT", current_map) {
+                            player_moved_or_rotated = true;
+                            dir = "LEFT";
+                        }
                     }
-                }
-                if keys_pressed.contains(&Keycode::D) {
-                    if current_player.update("Move:RIGHT", current_map) {
-                        player_moved_or_rotated = true;
-                        dir = "RIGHT";
+                    if keys_pressed.contains(&Keycode::D) {
+                        if current_player.update("Move:RIGHT", current_map) {
+                            player_moved_or_rotated = true;
+                            dir = "RIGHT";
+                        }
                     }
-                }
 
-                // Process rotation inputs
-                if keys_pressed.contains(&Keycode::Q) {
-                    if current_player.update("Rotate:LEFT", current_map) {
-                        player_moved_or_rotated = true;
+                    // Process rotation inputs
+                    if keys_pressed.contains(&Keycode::Q) {
+                        if current_player.update("Rotate:LEFT", current_map) {
+                            player_moved_or_rotated = true;
+                        }
                     }
-                }
-                // Handle 'E' and 'R' for Rotate:RIGHT
-                if keys_pressed.contains(&Keycode::E) || keys_pressed.contains(&Keycode::R) {
-                    if current_player.update("Rotate:RIGHT", current_map) {
-                        player_moved_or_rotated = true;
+                    // Handle 'E' and 'R' for Rotate:RIGHT
+                    if keys_pressed.contains(&Keycode::E) || keys_pressed.contains(&Keycode::R) {
+                        if current_player.update("Rotate:RIGHT", current_map) {
+                            player_moved_or_rotated = true;
+                        }
                     }
-                }
 
-                // Send update to server only if player moved or rotated
-                if player_moved_or_rotated {
-                    let msg = format!(
-                        "Move:{}:{:.2}:{:.2}:{:.2}", // Using "Move" prefix for combined updates
-                        dir, current_player.x, current_player.y, current_player.rotation
-                    );
-                    socket.send(msg.as_bytes()).ok();
-                    // println!("Sent: {}", msg); // Uncomment for verbose debugging
+                    // Send update to server only if player moved or rotated
+                    if player_moved_or_rotated {
+                        let msg = format!(
+                            "Move:{}:{:.2}:{:.2}:{:.2}", // Using "Move" prefix for combined updates
+                            dir, current_player.x, current_player.y, current_player.rotation
+                        );
+                        socket.send(msg.as_bytes()).ok();
+                        // println!("Sent: {}", msg); // Uncomment for verbose debugging
+                    }
                 }
             }
         }
@@ -442,7 +453,10 @@ fn main() -> Result<(), String> {
         let mut buf = [0u8; 4096];
         if let Ok(size) = socket.recv(&mut buf) {
             let msg = String::from_utf8_lossy(&buf[..size]);
-            if !msg.starts_with("Shoot:") {
+            if !(msg.starts_with("Shoot:"))
+                && !msg.starts_with("Hit:")
+                && !msg.starts_with("Killed:")
+            {
                 let parsed = parse_server_message(&msg, &username);
                 if let Some((new_map, new_players)) = parsed {
                     if !new_map.grid.is_empty() {
@@ -457,7 +471,7 @@ fn main() -> Result<(), String> {
                 }
             } else if let Some(data) = msg.strip_prefix("Shoot:") {
                 let parts: Vec<&str> = data.split(':').collect();
-print!("[Received Shoot] -> {}\n", msg); // Debug print 
+                print!("[Received Shoot] -> {}\n", msg); // Debug print 
                 if parts.len() >= 5 {
                     let start_x = parts[0].parse().unwrap_or(0.0);
                     let start_y = parts[1].parse().unwrap_or(0.0);
@@ -492,6 +506,16 @@ print!("[Received Shoot] -> {}\n", msg); // Debug print
                     );
                     active_projectiles.push(projectile);
                 }
+            } else if msg.starts_with("Hit:") {
+                active_alerts.push(create_alert("you got a hit! health:50", AlertType::Info));
+            } else if msg.starts_with("Killed:") {
+                killed = true;
+                active_alerts.push(create_alert(
+                    &format!("you were killed!"),
+                    AlertType::Warning,
+                ));
+            } else {
+                println!("⚠️ Received unexpected message: {}", msg);
             }
         }
         // === Game Logic Update (Projectiles) ===
@@ -503,6 +527,7 @@ print!("[Received Shoot] -> {}\n", msg); // Debug print
             // Remove dead projectiles
             active_projectiles.retain(|p| p.alive);
         }
+        active_alerts.retain_mut(|alert| alert.update(delta_time));
 
         // === Render Scene ===
         canvas.set_draw_color(Color::RGB(0, 0, 0));
@@ -515,7 +540,17 @@ print!("[Received Shoot] -> {}\n", msg); // Debug print
             {
                 // Pass a slice instead of cloning the entire vector
                 // Pass active_projectiles to render_scene
-                raycaster::render_scene(&mut canvas, m, player, &players, &mut active_projectiles);
+                // Render scene with alerts
+
+                render_scene_with_alerts(
+                    &mut canvas,
+                    map.as_ref().unwrap(),
+                    &player,
+                    &players,
+                    &mut active_projectiles,
+                    &active_alerts,
+                    Some(&font), // Pass the font
+                );
             }
 
             // Draw MiniMap
@@ -601,6 +636,20 @@ print!("[Received Shoot] -> {}\n", msg); // Debug print
         canvas.copy(&texture, None, Some(target)).ok();
 
         canvas.present();
+        if killed {
+            let elapsed = killed_at.elapsed();
+            if elapsed.as_secs_f32() > 10.0 && elapsed.as_secs_f32() < 10.0 {
+                // Show alert 2 seconds before exit
+                active_alerts.push(create_alert(
+                    "Exiting game in 2 seconds...",
+                    AlertType::Warning,
+                ));
+            }
+            if elapsed.as_secs_f32() > 15.0 {
+                std::process::exit(0);
+            }
+        }
+
         // Removed fixed sleep, relying on delta_time for updates and letting CPU run as fast as possible
         // std::thread::sleep(Duration::from_millis(16)); // ~60 FPS
     }
