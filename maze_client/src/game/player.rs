@@ -124,8 +124,8 @@ pub struct Player {
 
 impl Player {
     pub fn update(&mut self, command: &str, map: &mut GameMap) -> bool {
-        let move_speed = 0.05;
-        let rotate_speed = 5.0_f32.to_radians();
+        let move_speed = 0.1;
+        let rotate_speed = 2.0_f32.to_radians();
 
         let is_walkable = |x: isize, y: isize| -> bool {
             x >= 0

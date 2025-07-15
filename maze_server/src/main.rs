@@ -377,13 +377,21 @@ fn handle_message(socket: &UdpSocket, game: &mut Game, src: &SocketAddr, msg: &s
                                 );
                                 killed = true;
                                 msg = format!("Killed:{}", target.name);
-                            } 
+                            }
                             if let Err(e) = socket.send_to(msg.as_bytes(), &addr) {
                                 eprintln!("❌ Error sending 'Hit' message to {}: {}", addr, e);
                             }
                             if killed {
+                                msg = format!("Kill:{}", target.name);
+                                if let Err(e) = socket.send_to(msg.as_bytes(), &src) {
+                                    eprintln!(
+                                        "❌ Error sending 'Killed' message to {}: {}",
+                                        src, e
+                                    );
+                                }
+                                broadcast_update_except(socket, game, addr);
+
                                 game.players.remove(&addr);
-                                
                             }
                         }
                         if killed {
@@ -395,7 +403,6 @@ fn handle_message(socket: &UdpSocket, game: &mut Game, src: &SocketAddr, msg: &s
                                 );
                             }
                         }
-                        broadcast_update_except(socket, game, *src);
                         break; // Only one hit per shot
                     }
                 }

@@ -514,6 +514,17 @@ fn main() -> Result<(), String> {
                     &format!("you were killed!"),
                     AlertType::Warning,
                 ));
+            } else if let Some(data) = msg.strip_prefix("Killed:") {
+                let parts: Vec<&str> = data.split(':').collect();
+                if parts.len() >= 2 {
+                    // let killer_name = parts[0].to_string();
+                    let victim_name = parts[0].to_string();
+                    active_alerts.push(create_alert(
+                        &format!(" you killed {}", victim_name),
+                        AlertType::Info,
+                    ));
+                }
+                
             } else {
                 println!("⚠️ Received unexpected message: {}", msg);
             }
