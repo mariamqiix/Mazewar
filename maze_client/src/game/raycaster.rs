@@ -10,6 +10,7 @@ use crate::game::player::Player;
 use crate::game::projectile::Projectile;
 
 // Add this struct to hold alert information
+#[allow(dead_code)]
 pub struct Alert {
     pub message: String,
     pub duration: f32, // Duration in seconds
@@ -130,6 +131,7 @@ pub fn create_alert(message: &str, alert_type: AlertType) -> Alert {
     }
 }
 
+#[allow(dead_code)]
 pub enum AlertType {
     Info,
     Warning,
@@ -137,6 +139,7 @@ pub enum AlertType {
     Success,
 }
 
+#[allow(dead_code)]
 // Enum to categorize different types of renderable sprites
 enum RenderableSprite<'a> {
     Player(&'a Player),

@@ -1,7 +1,7 @@
 use sdl2::pixels::Color;
-use sdl2::rect::Rect;
-use sdl2::render::Canvas;
-use sdl2::video::Window;
+// use sdl2::rect::Rect;
+// use sdl2::render::Canvas;
+// use sdl2::video::Window;
 
 use crate::game::map::GameMap;
 use crate::game::player::Player; // Needed for player collision checks
@@ -120,122 +120,123 @@ impl Projectile {
     }
 
     // Draws the projectile on the canvas
-    pub fn draw(
-        &self,
-        canvas: &mut Canvas<Window>,
-        player: &Player,
-        screen_w: u32,
-        screen_h: u32,
-        fov: f32,
-        depth_buffer: &[f32],
-    ) {
-        if !self.alive {
-            return;
-        }
+    // pub fn draw(
+    //     &self,
+    //     canvas: &mut Canvas<Window>,
+    //     player: &Player,
+    //     screen_w: u32,
+    //     screen_h: u32,
+    //     fov: f32,
+    //     depth_buffer: &[f32],
+    // ) {
+    //     if !self.alive {
+    //         return;
+    //     }
 
-        let px = player.x + 0.5;
-        let py = player.y + 0.5;
-        let pa = player.rotation;
+    //     let px = player.x + 0.5;
+    //     let py = player.y + 0.5;
+    //     let pa = player.rotation;
 
-        // ✨ Increased segments for a more continuous and denser beam
-        let num_segments = 40; // Increased from 20 to 40 for more dots/segments
-        let segment_step_size = self.max_range / num_segments as f32; // Distance between segments
-        let start_draw_dist = 0.3; // Start drawing closer to the player to ensure it looks connected
+    //     // ✨ Increased segments for a more continuous and denser beam
+    //     let num_segments = 40; // Increased from 20 to 40 for more dots/segments
+    //     let segment_step_size = self.max_range / num_segments as f32; // Distance between segments
+    //     let start_draw_dist = 0.3; // Start drawing closer to the player to ensure it looks connected
 
-        for i in 0..num_segments {
-            // Calculate distance for the start of this segment from the player's perspective
-            let current_segment_start_dist = start_draw_dist + i as f32 * segment_step_size;
+    //     for i in 0..num_segments {
+    //         // Calculate distance for the start of this segment from the player's perspective
+    //         let current_segment_start_dist = start_draw_dist + i as f32 * segment_step_size;
 
-            // Only draw segments that are behind the current projectile head
-            if current_segment_start_dist > self.distance_traveled {
-                break;
-            }
+    //         // Only draw segments that are behind the current projectile head
+    //         if current_segment_start_dist > self.distance_traveled {
+    //             break;
+    //         }
 
-            // Calculate world coordinates for this segment (going from player's firing point)
-            let segment_x = px + self.dir_x * current_segment_start_dist;
-            let segment_y = py + self.dir_y * current_segment_start_dist;
+    //         // Calculate world coordinates for this segment (going from player's firing point)
+    //         let segment_x = px + self.dir_x * current_segment_start_dist;
+    //         let segment_y = py + self.dir_y * current_segment_start_dist;
 
-            let dx = segment_x - px;
-            let dy = segment_y - py;
-            let distance_to_segment = (dx * dx + dy * dy).sqrt();
+    //         let dx = segment_x - px;
+    //         let dy = segment_y - py;
+    //         let distance_to_segment = (dx * dx + dy * dy).sqrt();
 
-            if distance_to_segment < 0.1 || distance_to_segment.is_nan() {
-                continue;
-            }
+    //         if distance_to_segment < 0.1 || distance_to_segment.is_nan() {
+    //             continue;
+    //         }
 
-            let angle_to_segment = dy.atan2(dx);
-            let mut angle_diff = angle_to_segment - pa;
+    //         let angle_to_segment = dy.atan2(dx);
+    //         let mut angle_diff = angle_to_segment - pa;
 
-            while angle_diff > std::f32::consts::PI {
-                angle_diff -= 2.0 * std::f32::consts::PI;
-            }
-            while angle_diff < -std::f32::consts::PI {
-                angle_diff += 2.0 * std::f32::consts::PI;
-            }
+    //         while angle_diff > std::f32::consts::PI {
+    //             angle_diff -= 2.0 * std::f32::consts::PI;
+    //         }
+    //         while angle_diff < -std::f32::consts::PI {
+    //             angle_diff += 2.0 * std::f32::consts::PI;
+    //         }
 
-            if angle_diff.abs() > fov / 2.0 {
-                continue;
-            }
+    //         if angle_diff.abs() > fov / 2.0 {
+    //             continue;
+    //         }
 
-            let corrected_dist = (distance_to_segment * angle_diff.cos()).max(0.0001);
-            let screen_x_center = ((angle_diff + fov / 2.0) / fov * screen_w as f32) as i32;
+    //         let corrected_dist = (distance_to_segment * angle_diff.cos()).max(0.0001);
+    //         let screen_x_center = ((angle_diff + fov / 2.0) / fov * screen_w as f32) as i32;
 
-            if screen_x_center < 0 || screen_x_center >= screen_w as i32 {
-                continue;
-            }
+    //         if screen_x_center < 0 || screen_x_center >= screen_w as i32 {
+    //             continue;
+    //         }
 
-            let ray_index = screen_x_center as usize;
-            if ray_index < depth_buffer.len() && corrected_dist > depth_buffer[ray_index] {
-                continue;
-            }
+    //         let ray_index = screen_x_center as usize;
+    //         if ray_index < depth_buffer.len() && corrected_dist > depth_buffer[ray_index] {
+    //             continue;
+    //         }
 
-            // Calculate fade based on distance along the projectile's *total* path
-            // This makes the tail fade out and the head brighter.
-            let progress_ratio = current_segment_start_dist / self.max_range;
-            let fade_factor = (1.0 - progress_ratio).powf(1.0); // Linear fade along the laser
-            let alpha = (fade_factor * 255.0).clamp(0.0, 255.0) as u8;
+    //         // Calculate fade based on distance along the projectile's *total* path
+    //         // This makes the tail fade out and the head brighter.
+    //         let progress_ratio = current_segment_start_dist / self.max_range;
+    //         let fade_factor = (1.0 - progress_ratio).powf(1.0); // Linear fade along the laser
+    //         let alpha = (fade_factor * 255.0).clamp(0.0, 255.0) as u8;
 
-            // ✨ Base size adjustment for a thicker laser
-            let base_laser_thickness = screen_h as f32 * 0.025; // Increased from 0.015 to make it significantly bigger/thicker
+    //         // ✨ Base size adjustment for a thicker laser
+    //         let base_laser_thickness = screen_h as f32 * 0.025; // Increased from 0.015 to make it significantly bigger/thicker
 
-            let segment_width = (base_laser_thickness / corrected_dist).max(1.0) as u32;
-            let segment_height = (base_laser_thickness / corrected_dist).max(1.0) as u32;
+    //         let segment_width = (base_laser_thickness / corrected_dist).max(1.0) as u32;
+    //         let segment_height = (base_laser_thickness / corrected_dist).max(1.0) as u32;
 
-            // Calculate vertical screen position:
-            let gun_offset_ratio = 0.25; // How far below the screen center the "gun" is
-            let vertical_offset_at_distance_1 = screen_h as f32 * gun_offset_ratio;
-            let vertical_offset = (vertical_offset_at_distance_1 / corrected_dist).max(0.0) as i32;
+    //         // Calculate vertical screen position:
+    //         let gun_offset_ratio = 0.25; // How far below the screen center the "gun" is
+    //         let vertical_offset_at_distance_1 = screen_h as f32 * gun_offset_ratio;
+    //         let vertical_offset = (vertical_offset_at_distance_1 / corrected_dist).max(0.0) as i32;
 
-            let screen_y_center = (screen_h as i32 / 2) + vertical_offset;
-            let screen_y_top = screen_y_center - (segment_height as i32 / 2);
+    //         let screen_y_center = (screen_h as i32 / 2) + vertical_offset;
+    //         let screen_y_top = screen_y_center - (segment_height as i32 / 2);
 
-            // Set draw color with fading alpha
-            canvas.set_draw_color(Color::RGBA(self.color.r, self.color.g, self.color.b, alpha));
+    //         // Set draw color with fading alpha
+    //         canvas.set_draw_color(Color::RGBA(self.color.r, self.color.g, self.color.b, alpha));
 
-            // Draw the laser segment
-            let _ = canvas.fill_rect(Rect::new(
-                screen_x_center.saturating_sub((segment_width / 2) as i32), // Centered horizontally
-                screen_y_top,
-                segment_width,
-                segment_height,
-            ));
-        }
+    //         // Draw the laser segment
+    //         let _ = canvas.fill_rect(Rect::new(
+    //             screen_x_center.saturating_sub((segment_width / 2) as i32), // Centered horizontally
+    //             screen_y_top,
+    //             segment_width,
+    //             segment_height,
+    //         ));
+    //     }
 
-        // 💥 Muzzle flash: if it's near the player (first small segment of travel)
-        if self.distance_traveled < 0.8 { // Flash duration: appears briefly at the start
-            let flash_size = (screen_h as f32 * 0.08).max(20.0) as u32; // Scale flash size, made slightly bigger
-            let flash_x = (screen_w as i32 / 2) - (flash_size as i32 / 2);
-            // Position flash slightly below the screen center, aligned with where the "gun" would be.
-            let flash_y_offset = (screen_h as f32 * 0.15) as i32; // Adjust this for higher/lower flash
-            let flash_y = (screen_h as i32 / 2) + flash_y_offset - (flash_size as i32 / 2);
+    //     // 💥 Muzzle flash: if it's near the player (first small segment of travel)
+    //     if self.distance_traveled < 0.8 { // Flash duration: appears briefly at the start
+    //         let flash_size = (screen_h as f32 * 0.08).max(20.0) as u32; // Scale flash size, made slightly bigger
+    //         let flash_x = (screen_w as i32 / 2) - (flash_size as i32 / 2);
+    //         // Position flash slightly below the screen center, aligned with where the "gun" would be.
+    //         let flash_y_offset = (screen_h as f32 * 0.15) as i32; // Adjust this for higher/lower flash
+    //         let flash_y = (screen_h as i32 / 2) + flash_y_offset - (flash_size as i32 / 2);
 
-            // Calculate alpha for a quick fade out for the muzzle flash
-            let flash_alpha_fade = 1.0 - (self.distance_traveled / 0.8).min(1.0); // Fades from 1.0 to 0.0
-            let flash_alpha = (flash_alpha_fade * 255.0).clamp(0.0, 255.0) as u8;
+    //         // Calculate alpha for a quick fade out for the muzzle flash
+    //         let flash_alpha_fade = 1.0 - (self.distance_traveled / 0.8).min(1.0); // Fades from 1.0 to 0.0
+    //         let flash_alpha = (flash_alpha_fade * 255.0).clamp(0.0, 255.0) as u8;
 
-            // Bright yellow-white flash
-            canvas.set_draw_color(Color::RGBA(255, 255, 200, flash_alpha));
-            let _ = canvas.fill_rect(Rect::new(flash_x, flash_y, flash_size, flash_size));
-        }
-    }
+    //         // Bright yellow-white flash
+    //         canvas.set_draw_color(Color::RGBA(255, 255, 200, flash_alpha));
+    //         let _ = canvas.fill_rect(Rect::new(flash_x, flash_y, flash_size, flash_size));
+    //     }
+    // }
+
 }

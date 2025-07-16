@@ -703,7 +703,7 @@ fn main() -> Result<(), String> {
             canvas.copy(&main_texture, None, Some(main_rect)).ok();
 
             // Render exit message (shared)
-            let exit_message = "Press q to exit..";
+            let exit_message = "Press esc to exit..";
             let exit_surface = font
                 .render(exit_message)
                 .blended(Color::RGB(200, 200, 200))
