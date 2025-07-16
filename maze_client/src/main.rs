@@ -94,10 +94,6 @@ fn parse_server_message(msg: &str, _: &str) -> Option<(GameMap, Vec<Player>)> {
         }
     }
 
-    // for p in &players {
-    //     println!("-> Player from server: '{}'", p.name);
-    // }
-
     if !grid.is_empty() && width > 0 && height > 0 {
         Some((
             GameMap {
@@ -196,19 +192,17 @@ fn main() -> Result<(), String> {
         match socket.recv(&mut buf) {
             Ok(size) => {
                 let msg = String::from_utf8_lossy(&buf[..size]);
-                println!("[Client Received] {}", msg); // Debug print
+                //println!("[Client Received] {}", msg); // Debug print
                 if msg.starts_with("MapStatus:") {
                     let status_str = msg.trim_start_matches("MapStatus:");
                     map_already_generated = status_str == "true";
                     received_map_status = true;
                 } else {
-                    // This could be another message, like an initial Update.
-                    // For now, just print and keep waiting for MapStatus.
                     println!("⚠️ Received non-MapStatus message during query: {}", msg);
                 }
             }
             Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                std::thread::sleep(Duration::from_millis(50)); // Small sleep to prevent busy-waiting
+                std::thread::sleep(Duration::from_millis(1)); // Small sleep to prevent busy-waiting
             }
             Err(e) => {
                 eprintln!("❌ Error receiving map status response: {}", e);
@@ -305,7 +299,6 @@ fn main() -> Result<(), String> {
     let mut last_fps_time = Instant::now();
     let mut last_frame_time = Instant::now(); // For delta_time calculation
     let mut active_alerts: Vec<Alert> = Vec::new();
-    //let delta_time = current_time.duration_since(last_time).as_secs_f32();
     let mut killed = false;
     let mut is_winner = false;
 
@@ -314,9 +307,11 @@ fn main() -> Result<(), String> {
 
     'running: loop {
         let current_frame_time = Instant::now();
-        let delta_time = current_frame_time
+        let mut delta_time = current_frame_time
             .duration_since(last_frame_time)
             .as_secs_f32();
+        delta_time = delta_time.min(0.05); // Cap delta_time to 50ms
+
         last_frame_time = current_frame_time;
 
         // === Input Handling ===
@@ -345,20 +340,22 @@ fn main() -> Result<(), String> {
                         // Handle projectile firing only on initial press (no repeat)
                         if key == Keycode::Space && !repeat {
                             if let Some(ref current_map) = map {
-                                if let Some(player_idx) =
-                                    players.iter().position(|p| p.name == username)
-                                {
-                                    let current_player = &players[player_idx];
+                                // Extract immutable player data needed for raycasting before getting mutable reference
+                                let player_data_for_raycast = players.iter().find(|p| p.name == username).map(|p| {
+                                    (
+                                        p.x as f32 + 0.5,
+                                        p.y as f32 + 0.5,
+                                        p.rotation.cos(),
+                                        p.rotation.sin(),
+                                        p.name.clone(),
+                                        p.is_shooting,
+                                    )
+                                });
 
+                                if let Some((px, py, fire_dir_x, fire_dir_y, player_name_clone, player_already_shooting)) = player_data_for_raycast {
                                     // Only create a projectile if the player is not already shooting
-                                    if !current_player.is_shooting {
-                                        // NEW: Spawn projectile slightly in front of the player
-                                        let spawn_offset = 0.6; // This value should be slightly larger than player_hit_radius (0.4)
-                                        let px = current_player.x as f32 + 0.5;
-                                        let py = current_player.y as f32 + 0.5;
-                                        let fire_dir_x = current_player.rotation.cos();
-                                        let fire_dir_y = current_player.rotation.sin();
-                                        //let max_projectile_range = 20.0; // Same as max_render_depth for now
+                                    if !player_already_shooting {
+                                        let spawn_offset = 0.6;
 
                                         let max_projectile_range = raycast_for_projectile_range(
                                             px,
@@ -366,17 +363,18 @@ fn main() -> Result<(), String> {
                                             fire_dir_x,
                                             fire_dir_y,
                                             &current_map,
-                                            &players,
-                                            &current_player.name.clone(), // Pass the owner's name to prevent self-collision
+                                            &players, // This is an immutable borrow of `players`
+                                            &player_name_clone, // Pass the owner's name to prevent self-collision
                                             100000.0,
                                         );
 
+                                        println!("{}", max_projectile_range) ;
                                         let start_x = px + fire_dir_x * spawn_offset;
                                         let start_y = py + fire_dir_y * spawn_offset;
 
                                         let new_projectile = Projectile::new(
-                                            start_x, // Updated start X
-                                            start_y, // Updated start Y
+                                            start_x,
+                                            start_y,
                                             fire_dir_x,
                                             fire_dir_y,
                                             max_projectile_range,
@@ -384,25 +382,29 @@ fn main() -> Result<(), String> {
                                             username.clone(),
                                         );
                                         active_projectiles.push(new_projectile);
-                                        //current_player.is_shooting = true; // Mark player as shooting
-                                        println!("Fired projectile!");
-                                        let msg = format!(
-                                            "Shoot:{:.2}:{:.2}:{:.2}:{:.2}:{:.2}:{}:{}:{}:{}",
-                                            start_x,
-                                            start_y,
-                                            fire_dir_x,
-                                            fire_dir_y,
-                                            max_projectile_range,
-                                            255,
-                                            165,
-                                            0,
-                                            username
-                                        );
-                                        socket.send(msg.as_bytes()).ok();
+
+                                        // Now get the mutable reference to update is_shooting
+                                        if let Some(current_player) = players.iter_mut().find(|p| p.name == username) {
+                                            current_player.is_shooting = true; // Mark player as shooting
+                                            println!("Fired projectile!");
+                                            let msg = format!(
+                                                "Shoot:{:.2}:{:.2}:{:.2}:{:.2}:{:.2}:{}:{}:{}:{}",
+                                                start_x,
+                                                start_y,
+                                                fire_dir_x,
+                                                fire_dir_y,
+                                                max_projectile_range,
+                                                255,
+                                                165,
+                                                0,
+                                                username
+                                            );
+                                            socket.send(msg.as_bytes()).ok();
+                                        }
                                     }
                                 }
                             }
-                        }
+                       }
                     }
                 }
                 Event::KeyUp {
