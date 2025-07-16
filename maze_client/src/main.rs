@@ -331,8 +331,8 @@ fn main() -> Result<(), String> {
                     repeat,
                     ..
                 } => {
-                    // Allow exiting anytime with Q
-                    if key == Keycode::Q {
+                    // Allow exiting anytime with Escape
+                    if key == Keycode::Escape {
                         let _ = socket.send(b"Exit"); // Notify server we're leaving
                         break 'running;
                     }
