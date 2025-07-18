@@ -91,6 +91,7 @@ fn main() -> Result<(), String> {
                     let msg = String::from_utf8_lossy(&buf[..size]);
                     if msg.starts_with("Welcome:") {
                         println!("✅ Connected to server as '{}'", username);
+                        break 'username_loop; // Successfully joined, break out of username loop
                     } else if msg.starts_with("Error:UsernameTaken") {
                         println!("❌ That username is already taken. Please choose another.");
                         continue 'username_loop;
@@ -289,7 +290,6 @@ fn main() -> Result<(), String> {
             }
         }
 
-
         if game_active {
             if let Some(ref mut current_map) = map {
                 if let Some(player_idx) = players.iter().position(|p| p.name == username) {
@@ -451,7 +451,7 @@ fn main() -> Result<(), String> {
                         AlertType::Info,
                     ));
                 }
-            } else if msg.trim() == "YouWin" {
+            } else if let Some(_) = msg.strip_prefix("YouWin") {
                 println!("🎉 You are the last player standing! You win!");
                 is_winner = true;
                 game_active = false;
@@ -612,7 +612,7 @@ fn main() -> Result<(), String> {
         let fps_text = format!("FPS: {}", fps);
         let surface = font
             .render(&fps_text)
-            .blended(Color::RGB(255, 255, 255))
+            .blended(Color::RGB(255, 0, 0))
             .map_err(|e| e.to_string())?;
         let texture: sdl2::render::Texture<'_> = texture_creator
             .create_texture_from_surface(&surface)
