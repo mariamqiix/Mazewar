@@ -7,6 +7,7 @@ use std::collections::HashSet;
 use std::net::UdpSocket;
 use std::time::{Duration, Instant};
 
+use crate::game::raycaster::raycast_for_projectile_range;
 use sdl2::event::Event;
 use sdl2::keyboard::Keycode;
 use sdl2::pixels::Color;
@@ -15,7 +16,6 @@ use sdl2::render::TextureCreator;
 use sdl2::render::TextureQuery;
 use sdl2::ttf::Font;
 use sdl2::video::WindowContext;
-use crate::game::raycaster::raycast_for_projectile_range;
 mod helper;
 use helper::*;
 
@@ -24,14 +24,12 @@ use crate::game::raycaster::{Alert, AlertType, create_alert, render_scene_with_a
 #[allow(unused_assignments)]
 fn main() -> Result<(), String> {
     let ip = get_valid_ip();
-    let mut username = String::new(); // Declare username here
+    let mut username = String::new(); 
 
-    // Bind to a local socket and connect to the server
     let socket = UdpSocket::bind("0.0.0.0:0").expect("❌ Failed to bind to local socket");
     socket.connect(&ip).expect("❌ Failed to connect to server");
     socket.set_nonblocking(true).ok();
 
-    // --- NEW: Check if map is already generated on the server ---
     let mut map_already_generated = false;
     let query_map_msg = "IsMapGenerated";
     println!("Querying server for map status...");
@@ -43,13 +41,12 @@ fn main() -> Result<(), String> {
     let mut buf = [0u8; 1024];
     let mut received_map_status = false;
     let start_wait_time = Instant::now();
-    let timeout = Duration::from_secs(5); // Wait up to 5 seconds for map status
+    let timeout = Duration::from_secs(5);
 
     while !received_map_status && start_wait_time.elapsed() < timeout {
         match socket.recv(&mut buf) {
             Ok(size) => {
                 let msg = String::from_utf8_lossy(&buf[..size]);
-                //println!("[Client Received] {}", msg); // Debug print
                 if msg.starts_with("MapStatus:") {
                     let status_str = msg.trim_start_matches("MapStatus:");
                     map_already_generated = status_str == "true";
@@ -59,7 +56,7 @@ fn main() -> Result<(), String> {
                 }
             }
             Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                std::thread::sleep(Duration::from_millis(1)); // Small sleep to prevent busy-waiting
+                std::thread::sleep(Duration::from_millis(1)); 
             }
             Err(e) => {
                 eprintln!("❌ Error receiving map status response: {}", e);
@@ -70,53 +67,41 @@ fn main() -> Result<(), String> {
 
     if !received_map_status {
         println!("⚠️ Timed out waiting for map status. Assuming no map generated.");
-        map_already_generated = false; // Default to false if no response
+        map_already_generated = false;
     }
 
-    // First player selects difficulty
     let mut difficulty: u8 = 1;
 
-    // Use the `map_already_generated` flag to decide on difficulty prompt
     if map_already_generated {
         println!("💡 A game is already in progress. Joining with existing map difficulty.");
-        // We don't need to ask for difficulty if a map already exists;
-        // the server will use its existing difficulty.
     } else {
         println!("🚀 You'll be the first player to join and generate a new map!");
         difficulty = get_difficulty();
-        // You could, if desired, set a flag here to remember if this client
-        // was the one who initiated map generation.
     }
 
     // --- Start of the username input loop ---
     'username_loop: loop {
-        username = get_valid_username(); // Get username inside the loop
+        username = get_valid_username(); 
 
         let join_msg = format!("Join:{}:{}", username, difficulty);
         socket.send(join_msg.as_bytes()).ok();
-
-        // Wait for welcome or error response
         loop {
             match socket.recv(&mut buf) {
                 Ok(size) => {
                     let msg = String::from_utf8_lossy(&buf[..size]);
                     if msg.starts_with("Welcome:") {
                         println!("✅ Connected to server as '{}'", username);
-                        break 'username_loop; // Successfully joined, break out of username loop
                     } else if msg.starts_with("Error:UsernameTaken") {
                         println!("❌ That username is already taken. Please choose another.");
-                        // This will cause the outer 'username_loop to re-iterate
                         continue 'username_loop;
                     } else if msg.starts_with("Error:UsernameEmpty") {
                         println!("❌ Username cannot be empty. Please choose another.");
                         continue 'username_loop;
                     } else if msg.starts_with("ServerFull") {
                         println!("❌ Server is full. Try again later.");
-                        return Err("Server full".into()); // Exit if server is full
+                        return Err("Server full".into());
                     } else {
                         println!("⚠️ Received unexpected message during join: {}", msg);
-                        // For other unexpected messages during join, you might want to retry username or exit
-                        // For now, let's assume it's a transient issue and retry username.
                         continue 'username_loop;
                     }
                 }
@@ -125,7 +110,7 @@ fn main() -> Result<(), String> {
                 }
                 Err(e) => {
                     println!("❌ Error receiving response during join: {}", e);
-                    return Err("Connection failed during join".into()); // Exit on critical connection error
+                    return Err("Connection failed during join".into()); 
                 }
             }
         }
@@ -149,12 +134,12 @@ fn main() -> Result<(), String> {
     // === Game State ===
     let mut map: Option<GameMap> = None;
     let mut players: Vec<Player> = Vec::new();
-    let mut active_projectiles: Vec<Projectile> = Vec::new(); // Vector to hold active projectiles
-    let mut keys_pressed: HashSet<Keycode> = HashSet::new(); // For continuous input tracking
+    let mut active_projectiles: Vec<Projectile> = Vec::new();
+    let mut keys_pressed: HashSet<Keycode> = HashSet::new();
     let mut frame_count = 0;
     let mut fps = 0;
     let mut last_fps_time = Instant::now();
-    let mut last_frame_time = Instant::now(); // For delta_time calculation
+    let mut last_frame_time = Instant::now();
     let mut active_alerts: Vec<Alert> = Vec::new();
     let mut killed = false;
     let mut is_winner = false;
@@ -167,7 +152,7 @@ fn main() -> Result<(), String> {
         let mut delta_time = current_frame_time
             .duration_since(last_frame_time)
             .as_secs_f32();
-        delta_time = delta_time.min(0.05); // Cap delta_time to 50ms
+        delta_time = delta_time.min(0.05);
 
         last_frame_time = current_frame_time;
 
@@ -175,7 +160,7 @@ fn main() -> Result<(), String> {
         for event in event_pump.poll_iter() {
             match event {
                 Event::Quit { .. } => {
-                    let _ = socket.send(b"Exit"); // Notify server we're leaving
+                    let _ = socket.send(b"Exit"); 
                     break 'running;
                 }
                 Event::KeyDown {
@@ -183,38 +168,41 @@ fn main() -> Result<(), String> {
                     repeat,
                     ..
                 } => {
-                    // Always allow exiting with Escape
                     if key == Keycode::Escape {
-                        let _ = socket.send(b"Exit"); // Notify server we're leaving
+                        let _ = socket.send(b"Exit");
                         break 'running;
                     }
-
-                    // Only process game input if the game is active
                     if game_active {
                         match key {
                             Keycode::W | Keycode::A | Keycode::S | Keycode::D => {
-                                // Add movement keys to the set
                                 keys_pressed.insert(key);
                             }
                             Keycode::Q | Keycode::E => {
-                                // Add rotation keys to the set
                                 keys_pressed.insert(key);
                             }
                             Keycode::Space if !repeat => {
-                                // Handle projectile firing only on initial press (no repeat)
                                 if let Some(ref current_map) = map {
-                                    let player_data_for_raycast = players.iter().find(|p| p.name == username).map(|p| {
-                                        (
-                                            p.x as f32 + 0.5,
-                                            p.y as f32 + 0.5,
-                                            p.rotation.cos(),
-                                            p.rotation.sin(),
-                                            p.name.clone(),
-                                            p.is_shooting,
-                                        )
-                                    });
+                                    let player_data_for_raycast =
+                                        players.iter().find(|p| p.name == username).map(|p| {
+                                            (
+                                                p.x as f32 + 0.5,
+                                                p.y as f32 + 0.5,
+                                                p.rotation.cos(),
+                                                p.rotation.sin(),
+                                                p.name.clone(),
+                                                p.is_shooting,
+                                            )
+                                        });
 
-                                    if let Some((px, py, fire_dir_x, fire_dir_y, player_name_clone, player_already_shooting)) = player_data_for_raycast {
+                                    if let Some((
+                                        px,
+                                        py,
+                                        fire_dir_x,
+                                        fire_dir_y,
+                                        player_name_clone,
+                                        player_already_shooting,
+                                    )) = player_data_for_raycast
+                                    {
                                         if !player_already_shooting {
                                             let spawn_offset = 0.6;
                                             let max_projectile_range = raycast_for_projectile_range(
@@ -227,7 +215,7 @@ fn main() -> Result<(), String> {
                                                 &player_name_clone,
                                                 100000.0,
                                             );
-                                            println!("{}", max_projectile_range); // Consider removing this debug print during normal gameplay
+                                            println!("{}", max_projectile_range);
                                             let start_x = px + fire_dir_x * spawn_offset;
                                             let start_y = py + fire_dir_y * spawn_offset;
 
@@ -242,13 +230,22 @@ fn main() -> Result<(), String> {
                                             );
                                             active_projectiles.push(new_projectile);
 
-                                            if let Some(current_player) = players.iter_mut().find(|p| p.name == username) {
+                                            if let Some(current_player) =
+                                                players.iter_mut().find(|p| p.name == username)
+                                            {
                                                 current_player.is_shooting = true;
                                                 println!("Fired projectile!");
                                                 let msg = format!(
                                                     "Shoot:{:.2}:{:.2}:{:.2}:{:.2}:{:.2}:{}:{}:{}:{}",
-                                                    start_x, start_y, fire_dir_x, fire_dir_y, max_projectile_range,
-                                                    255, 165, 0, username
+                                                    start_x,
+                                                    start_y,
+                                                    fire_dir_x,
+                                                    fire_dir_y,
+                                                    max_projectile_range,
+                                                    255,
+                                                    165,
+                                                    0,
+                                                    username
                                                 );
                                                 socket.send(msg.as_bytes()).ok();
                                             }
@@ -274,7 +271,9 @@ fn main() -> Result<(), String> {
                                 keys_pressed.remove(&key);
                             }
                             Keycode::Space => {
-                                if let Some(player_idx) = players.iter().position(|p| p.name == username) {
+                                if let Some(player_idx) =
+                                    players.iter().position(|p| p.name == username)
+                                {
                                     players[player_idx].is_shooting = false;
                                 }
                             }
@@ -290,15 +289,13 @@ fn main() -> Result<(), String> {
             }
         }
 
-        // --- Game Logic Update (Player Movement/Rotation based on held keys) ---
-        // Only update player movement if the game is active for this client
+
         if game_active {
             if let Some(ref mut current_map) = map {
                 if let Some(player_idx) = players.iter().position(|p| p.name == username) {
                     let current_player = &mut players[player_idx];
-                    let mut player_moved_or_rotated = false; // Flag to track if we need to send an update
+                    let mut player_moved_or_rotated = false; 
                     let mut dir = "";
-                    // Process movement inputs
                     if !killed {
                         if keys_pressed.contains(&Keycode::W) {
                             if current_player.update("Move:UP", current_map) {
@@ -325,27 +322,23 @@ fn main() -> Result<(), String> {
                             }
                         }
 
-                        // Process rotation inputs
                         if keys_pressed.contains(&Keycode::Q) {
                             if current_player.update("Rotate:LEFT", current_map) {
                                 player_moved_or_rotated = true;
                             }
                         }
-                        // Handle 'E' for Rotate:RIGHT (removed 'R')
                         if keys_pressed.contains(&Keycode::E) {
                             if current_player.update("Rotate:RIGHT", current_map) {
                                 player_moved_or_rotated = true;
                             }
                         }
 
-                        // Send update to server only if player moved or rotated
                         if player_moved_or_rotated {
                             let msg = format!(
-                                "Move:{}:{:.2}:{:.2}:{:.2}", // Using "Move" prefix for combined updates
+                                "Move:{}:{:.2}:{:.2}:{:.2}",
                                 dir, current_player.x, current_player.y, current_player.rotation
                             );
                             socket.send(msg.as_bytes()).ok();
-                            // println!("Sent: {}", msg); // Uncomment for verbose debugging
                         }
                     }
                 }
@@ -356,17 +349,40 @@ fn main() -> Result<(), String> {
         let mut buf = [0u8; 4096];
         if let Ok(size) = socket.recv(&mut buf) {
             let msg = String::from_utf8_lossy(&buf[..size]);
-            if !(msg.starts_with("Shoot:"))
-                && !msg.starts_with("YouWereHit:")
-                && !msg.starts_with("Eliminated:")
-                && !msg.starts_with("YouWin")
-            {
-                let parsed = parse_server_message(&msg, &username);
-                if let Some((new_map, new_players)) = parsed {
+            if msg.starts_with("Maze:") {
+                let parsed = parse_maze_only(&msg);
+                if let Some(new_map) = parsed {
                     if !new_map.grid.is_empty() {
-                        map = Some(new_map); // Update only if a new maze is received
+                        map = Some(new_map); 
                     }
-                    players = new_players; // Always update players
+                }
+            } else if msg.starts_with("Update:") || msg.starts_with("Spawn:") {
+                for p in &players {
+                    println!(
+                        "Player: {}, Position: ({:.2}, {:.2}), Rotation: {:.2}, Health: {}",
+                        p.name, p.x, p.y, p.rotation, p.health
+                    );
+                }
+                let parsed = parse_player_entry(&msg);
+                if let Some(player) = parsed {
+                    if let Some(existing_player) =
+                        players.iter_mut().find(|p| p.name == player.name)
+                    {
+                        existing_player.update_info(
+                            player.x,
+                            player.y,
+                            player.rotation,
+                            player.health,
+                        );
+                    } else {
+                        players.push(player);
+                    }
+                }
+                for p in &players {
+                    println!(
+                        "Player: {}, Position: ({:.2}, {:.2}), Rotation: {:.2}, Health: {}",
+                        p.name, p.x, p.y, p.rotation, p.health
+                    );
                 }
             } else if let Some(data) = msg.strip_prefix("Shoot:") {
                 let parts: Vec<&str> = data.split(':').collect();
@@ -410,21 +426,21 @@ fn main() -> Result<(), String> {
                 let eliminated_player_name = elim_data.trim().to_string();
                 println!("Player '{}' was eliminated!", eliminated_player_name);
 
-                // Remove the player from the local list
                 players.retain(|p| p.name != eliminated_player_name);
-                println!("Remaining players: {:?}", players.iter().map(|p| &p.name).collect::<Vec<&String>>());
+                println!(
+                    "Remaining players: {:?}",
+                    players.iter().map(|p| &p.name).collect::<Vec<&String>>()
+                );
 
-                // Create an alert for everyone
                 active_alerts.push(create_alert(
                     &format!("{} has been eliminated!", eliminated_player_name),
                     AlertType::Warning,
                 ));
 
-                // If *this* client was eliminated, set game_active to false
                 if eliminated_player_name == username {
                     game_active = false;
                     println!("You were eliminated! Game Over.");
-                    killed = true; // Use the existing 'killed' flag for transition to game over screen
+                    killed = true; 
                 }
             } else if let Some(data) = msg.strip_prefix("YouKilled:") {
                 let parts: Vec<&str> = data.split(':').collect();
@@ -440,18 +456,22 @@ fn main() -> Result<(), String> {
                 is_winner = true;
                 game_active = false;
             } else {
-                println!("⚠️ Received unexpected message: {}", msg);
+                let parsed = parse_server_message(&msg, &username);
+                if let Some((new_map, new_players)) = parsed {
+                    if !new_map.grid.is_empty() {
+                        map = Some(new_map);
+                    }
+                    players = new_players;
+                }
             }
         }
-        // --- Game Logic Update (Projectiles) ---
-        // Only update projectiles if the game is active
+
         if game_active {
             if let Some(ref m) = map {
                 // Update all active projectiles
                 for projectile in active_projectiles.iter_mut() {
                     projectile.update(delta_time, m, &players);
                 }
-                // Remove dead projectiles
                 active_projectiles.retain(|p| p.alive);
             }
         }
@@ -474,11 +494,10 @@ fn main() -> Result<(), String> {
                         &players,
                         &mut active_projectiles,
                         &active_alerts,
-                        Some(&font), // Pass the font
+                        Some(&font),
                     );
                 }
 
-                // Draw MiniMap
                 let mini_size = 200;
                 let offset_x = 800 - mini_size - 20;
                 let offset_y = 600 - mini_size - 20;
@@ -521,14 +540,13 @@ fn main() -> Result<(), String> {
                     canvas.fill_rect(rect).ok();
                 }
 
-                // Draw Projectiles on MiniMap (Optional, for debugging)
                 for proj in active_projectiles.iter() {
-                    canvas.set_draw_color(proj.color); // Use projectile's color
+                    canvas.set_draw_color(proj.color);
                     let rect = Rect::new(
                         (offset_x as f32 + proj.x * cell_w) as i32,
                         (offset_y as f32 + proj.y * cell_h) as i32,
-                        (cell_w as u32 / 2).max(1).try_into().unwrap(), // Smaller dot
-                        (cell_h as u32 / 2).max(1).try_into().unwrap(), // Smaller dot
+                        (cell_w as u32 / 2).max(1).try_into().unwrap(), 
+                        (cell_h as u32 / 2).max(1).try_into().unwrap(),
                     );
                     canvas.fill_rect(rect).ok();
                 }
@@ -537,14 +555,12 @@ fn main() -> Result<(), String> {
             canvas.set_draw_color(Color::RGB(0, 0, 0));
             canvas.clear();
 
-            // Set message and color based on game outcome
             let (main_text, main_color) = if is_winner {
-                ("YOU WIN!", Color::RGB(0, 255, 0)) // Green
+                ("YOU WIN!", Color::RGB(0, 255, 0))
             } else {
-                ("GAME OVER!", Color::RGB(255, 0, 0)) // Red
+                ("GAME OVER!", Color::RGB(255, 0, 0))
             };
 
-            // Render main message
             let main_surface = font
                 .render(main_text)
                 .blended(main_color)
@@ -553,10 +569,14 @@ fn main() -> Result<(), String> {
                 .create_texture_from_surface(&main_surface)
                 .map_err(|e| e.to_string())?;
             let TextureQuery { width, height, .. } = main_texture.query();
-            let main_rect = Rect::new((800 - width) as i32 / 2, (600 - height) as i32 / 2 - 30, width, height);
+            let main_rect = Rect::new(
+                (800 - width) as i32 / 2,
+                (600 - height) as i32 / 2 - 30,
+                width,
+                height,
+            );
             canvas.copy(&main_texture, None, Some(main_rect)).ok();
 
-            // Render exit message (shared)
             let exit_message = "Press esc to exit..";
             let exit_surface = font
                 .render(exit_message)
@@ -565,10 +585,18 @@ fn main() -> Result<(), String> {
             let exit_texture = texture_creator
                 .create_texture_from_surface(&exit_surface)
                 .map_err(|e| e.to_string())?;
-            let TextureQuery { width: exit_w, height: exit_h, .. } = exit_texture.query();
-            let exit_rect = Rect::new((800 - exit_w) as i32 / 2, (600 - exit_h) as i32 / 2 + 30, exit_w, exit_h);
+            let TextureQuery {
+                width: exit_w,
+                height: exit_h,
+                ..
+            } = exit_texture.query();
+            let exit_rect = Rect::new(
+                (800 - exit_w) as i32 / 2,
+                (600 - exit_h) as i32 / 2 + 30,
+                exit_w,
+                exit_h,
+            );
             canvas.copy(&exit_texture, None, Some(exit_rect)).ok();
-
         }
 
         // --- FPS Calculation ---

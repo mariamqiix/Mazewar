@@ -1,7 +1,12 @@
-
-use std::{collections::HashSet, net::{SocketAddr, UdpSocket}};
+use crate::{
+    Game,
+    game::{self, map::Map},
+};
 use game::player::{Direction, Player};
-use crate::{game::{self, map::Map}, Game};
+use std::{
+    collections::HashSet,
+    net::{SocketAddr, UdpSocket},
+};
 
 pub const MAX_PLAYERS: usize = 20;
 
@@ -96,8 +101,8 @@ pub fn handle_message(socket: &UdpSocket, game: &mut Game, src: &SocketAddr, msg
             }
 
             // Broadcast new player to others
-
-            broadcast_update_except(socket, game, *src);
+            broadcast_except(socket, game, spawn.as_str(), *src);
+            // broadcast_update_except(socket, game, *src);
             // Also, send an update to the new player with everyone else's state
             // (the broadcast_update_except doesn't send to the new player)
             // A full update might be necessary for the new player to see existing players
@@ -150,7 +155,17 @@ pub fn handle_message(socket: &UdpSocket, game: &mut Game, src: &SocketAddr, msg
                         // Ideally: p.move_player(dir, &game.map.as_ref().unwrap());
                         // And then update p.x, p.y based on the result.
                         p.move_player(x, y, dir); // This currently sets player's x,y directly.
-                        broadcast_update_except(socket, game, *src);
+                        let update = format!(
+                            "Update:{},{},{},{},{}",
+                            p.name,
+                            p.x,
+                            p.y,
+                            p.direction.to_angle(),
+                            p.health
+                        );
+                        broadcast_except(socket, game, update.as_str(), *src);
+
+                        // broadcast_update_except(socket, game, *src);
                     }
                 } else {
                     println!("⚠️ Invalid move direction from {}: {}", src, m);
@@ -166,10 +181,19 @@ pub fn handle_message(socket: &UdpSocket, game: &mut Game, src: &SocketAddr, msg
                     "RIGHT" => p.direction = p.direction.rotate_right(),
                     _ => {}
                 }
-                broadcast_update_except(socket, game, *src);
+                // broadcast_update_except(socket, game, *src);
+                let update = format!(
+                    "Update:{},{},{},{},{}",
+                    p.name,
+                    p.x,
+                    p.y,
+                    p.direction.to_angle(),
+                    p.health
+                );
+                broadcast_except(socket, game, update.as_str(), *src);
             }
         }
-m if m.starts_with("Shoot:") => {
+        m if m.starts_with("Shoot:") => {
             let shooter_name = game.players.get(src).map(|p| p.name.clone());
             let shooter_pos = game.players.get(src).map(|p| (p.x, p.y, p.direction));
 
@@ -195,7 +219,8 @@ m if m.starts_with("Shoot:") => {
 
                 // First pass: Identify who was hit (immutable borrow)
                 for player_addr in &all_player_addrs {
-                    if player_addr == src { // Shooter cannot hit themselves
+                    if player_addr == src {
+                        // Shooter cannot hit themselves
                         continue;
                     }
 
@@ -204,10 +229,10 @@ m if m.starts_with("Shoot:") => {
                         let dy = target.y as isize - shooter_y as isize;
 
                         let hit = match shooter_dir {
-                            Direction::Up => dx == 0 && dy < 0 && dy >= -5,
-                            Direction::Down => dx == 0 && dy > 0 && dy <= 5,
-                            Direction::Left => dy == 0 && dx < 0 && dx >= -5,
-                            Direction::Right => dy == 0 && dx > 0 && dy <= 5,
+                            Direction::Up => dx == 0 && dy < 0 && dy >= -9,
+                            Direction::Down => dx == 0 && dy > 0 && dy <= 9,
+                            Direction::Left => dy == 0 && dx < 0 && dx >= -9,
+                            Direction::Right => dy == 0 && dx > 0 && dx <= 9, // corrected dx <= 5
                         };
 
                         if hit {
@@ -236,15 +261,25 @@ m if m.starts_with("Shoot:") => {
                             // Broadcast elimination message to ALL clients
                             let eliminated_msg = format!("Eliminated:{}", target.name);
                             for client_addr in &all_player_addrs {
-                                if let Err(e) = socket.send_to(eliminated_msg.as_bytes(), client_addr) {
-                                    eprintln!("❌ Error sending 'Eliminated' message to {}: {}", client_addr, e);
+                                if let Err(e) =
+                                    socket.send_to(eliminated_msg.as_bytes(), client_addr)
+                                {
+                                    eprintln!(
+                                        "❌ Error sending 'Eliminated' message to {}: {}",
+                                        client_addr, e
+                                    );
                                 }
                             }
                         } else {
                             // Player hit but not killed, send "YouWereHit" to the target
                             let hit_notification_to_target = format!("YouWereHit:{}", shooter_name);
-                            if let Err(e) = socket.send_to(hit_notification_to_target.as_bytes(), &addr_to_damage) {
-                                eprintln!("❌ Error sending 'YouWereHit' message to {}: {}", addr_to_damage, e);
+                            if let Err(e) = socket
+                                .send_to(hit_notification_to_target.as_bytes(), &addr_to_damage)
+                            {
+                                eprintln!(
+                                    "❌ Error sending 'YouWereHit' message to {}: {}",
+                                    addr_to_damage, e
+                                );
                             }
                         }
                     }
@@ -253,15 +288,22 @@ m if m.starts_with("Shoot:") => {
 
             // Final pass: Update killer's score and remove the player (separate mutable borrows)
             if killer_gains_kill {
-                if let Some(s) = game.players.get_mut(src) { // Now it's safe to mutably borrow `src`
+                if let Some(s) = game.players.get_mut(src) {
+                    // Now it's safe to mutably borrow `src`
                     s.add_kill();
                     println!(
                         "➕ Player '{}' gained a kill. Total kills: {}",
                         s.name, s.kills
                     );
-                    let kill_confirm_msg = format!("YouKilled:{}", killed_player_name.unwrap_or_else(|| "Unknown".to_string()));
+                    let kill_confirm_msg = format!(
+                        "YouKilled:{}",
+                        killed_player_name.unwrap_or_else(|| "Unknown".to_string())
+                    );
                     if let Err(e) = socket.send_to(kill_confirm_msg.as_bytes(), src) {
-                        eprintln!("❌ Error sending 'YouKilled' message to killer {}: {}", src, e);
+                        eprintln!(
+                            "❌ Error sending 'YouKilled' message to killer {}: {}",
+                            src, e
+                        );
                     }
                 }
             }
@@ -272,7 +314,10 @@ m if m.starts_with("Shoot:") => {
                 // Check if the killer is now the only player left in the game
                 if game.players.len() == 1 {
                     if let Some((addr, player)) = game.players.iter().next() {
-                        println!("🏆 Player '{}' is the last one standing! Sending 'YouWin'.", player.name);
+                        println!(
+                            "🏆 Player '{}' is the last one standing! Sending 'YouWin'.",
+                            player.name
+                        );
                         if let Err(e) = socket.send_to(b"YouWin", addr) {
                             eprintln!("❌ Error sending 'YouWin' to {}: {}", addr, e);
                         }
@@ -290,6 +335,7 @@ m if m.starts_with("Shoot:") => {
                         eprintln!("❌ Error sending 'Leave' message to {}: {}", addr, e);
                     }
                 }
+                
                 broadcast_update_except(socket, game, *src); // Send a full update to reflect player count change
             }
         }
@@ -339,6 +385,16 @@ fn broadcast_update_except(socket: &UdpSocket, game: &Game, exclude: SocketAddr)
             // Log errors if sending fails for a specific client
             if let Err(e) = socket.send_to(update.as_bytes(), addr) {
                 eprintln!("❌ Error sending update to {}: {}", addr, e);
+            }
+        }
+    }
+}
+
+pub fn broadcast_except(socket: &UdpSocket, game: &Game, message: &str, exclude: SocketAddr) {
+    for addr in game.players.keys() {
+        if *addr != exclude {
+            if let Err(e) = socket.send_to(message.as_bytes(), addr) {
+                eprintln!("❌ Error sending message to {}: {}", addr, e);
             }
         }
     }

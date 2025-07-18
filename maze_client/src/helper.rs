@@ -11,7 +11,6 @@ pub fn parse_server_message(msg: &str, _: &str) -> Option<(GameMap, Vec<Player>)
     let mut players: Vec<Player> = Vec::new();
 
     for line in msg.lines() {
-        //println!("[Received] -> {}", line); // Debug print
         if let Some(raw) = line.strip_prefix("Maze:") {
             let mut parts = raw.split('|');
             if let Some(dim) = parts.next() {
@@ -23,7 +22,6 @@ pub fn parse_server_message(msg: &str, _: &str) -> Option<(GameMap, Vec<Player>)
             }
             grid = parts.map(|s| s.to_string()).collect();
         } else if let Some(data) = line.strip_prefix("Update:") {
-            //println!("[Received Update] -> {}", line); // Debug print
             for entry in data.split(':') {
                 let parts: Vec<&str> = entry.split(',').collect();
                 if parts.len() >= 5 {
@@ -32,10 +30,7 @@ pub fn parse_server_message(msg: &str, _: &str) -> Option<(GameMap, Vec<Player>)
                     let y = parts[2].parse().unwrap_or(0.0);
                     let rotation = parts[3].parse().unwrap_or(0.0);
                     let health = parts[4].parse().unwrap_or(100);
-                    // print!(
-                    //     "[Update] Player: {}, X: {:.2}, Y: {:.2}, Rotation: {:.2}, Health: {}\n",
-                    //     name, x, y, rotation, health
-                    // ); // Debug print
+        
 
                     players.push(Player {
                         name,
@@ -49,7 +44,6 @@ pub fn parse_server_message(msg: &str, _: &str) -> Option<(GameMap, Vec<Player>)
                 }
             }
         } else if let Some(data) = line.strip_prefix("Spawn:") {
-            //println!("[Received Spawn] -> {}", line); // Debug print
             for entry in data.split(';') {
                 let parts: Vec<&str> = entry.split(',').collect();
                 if parts.len() >= 5 {
@@ -58,10 +52,7 @@ pub fn parse_server_message(msg: &str, _: &str) -> Option<(GameMap, Vec<Player>)
                     let y = parts[2].parse().unwrap_or(0.0);
                     let rotation = parts[3].parse().unwrap_or(0.0);
                     let health = parts[4].parse().unwrap_or(100);
-                    // println!(
-                    //     "[Spawn] Player: {}, X: {:.2}, Y: {:.2}, Rotation: {:.2}, Health: {}\n",
-                    //     name, x, y, rotation, health
-                    // ); // Debug print
+
                     players.push(Player {
                         name,
                         x,
@@ -97,6 +88,63 @@ pub fn parse_server_message(msg: &str, _: &str) -> Option<(GameMap, Vec<Player>)
     } else {
         None
     }
+}
+pub fn parse_player_entry(entry: &str) -> Option<Player> {
+    let trimmed = if let Some(rest) = entry.strip_prefix("Update:") {
+        rest
+    } else if let Some(rest) = entry.strip_prefix("Spawn:") {
+        rest
+    } else {
+        return None; // Neither Update: nor Spawn:
+    };
+
+    let parts: Vec<&str> = trimmed.split(',').collect();
+
+    if parts.len() >= 5 {
+        let name = parts[0].trim().to_string();
+        let x = parts[1].parse().ok()?;
+        let y = parts[2].parse().ok()?;
+        let rotation = parts[3].parse().ok()?;
+        let health = parts[4].parse().ok()?;
+
+        Some(Player {
+            name,
+            x,
+            y,
+            rotation,
+            health,
+            alive: true,
+            is_shooting: false,
+        })
+    } else {
+        None
+    }
+}
+
+pub fn parse_maze_only(msg: &str) -> Option<GameMap> {
+    let mut width = 0;
+    let mut height = 0;
+    let mut grid: Vec<String> = Vec::new();
+
+    for line in msg.lines() {
+        if let Some(raw) = line.strip_prefix("Maze:") {
+            let mut parts = raw.split('|');
+            if let Some(dim) = parts.next() {
+                let dims: Vec<&str> = dim.split(',').collect();
+                if dims.len() == 2 {
+                    width = dims[0].parse().ok()?;
+                    height = dims[1].parse().ok()?;
+                }
+            }
+            grid = parts.map(|s| s.to_string()).collect();
+        }
+    }
+
+    Some(GameMap {
+        width,
+        height,
+        grid,
+    })
 }
 
 pub fn get_valid_ip() -> String {

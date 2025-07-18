@@ -95,6 +95,12 @@ impl Player {
         false
     }
 
+    pub fn update_info(&mut self, x: f32, y: f32, rotation: f32, health: u32) {
+        self.x = x;
+        self.y = y;
+        self.rotation = rotation;
+        self.health = health;
+    }
     // pub fn shoot(&self, map: &GameMap, all_players: &[Player]) -> Projectile {
     //     let projectile_start_x = self.x + 0.5;
     //     let projectile_start_y = self.y + 0.5;
