@@ -249,7 +249,7 @@ pub fn render_scene(
 
     // Add other players to the list of sprites to render
     for p in players {
-        if p.name == player.name || !p.alive {
+        if p.name == player.name {
             continue;
         }
 
@@ -345,9 +345,14 @@ pub fn render_scene(
 
             // Check if this column is behind a wall. This is the crucial check.
             let ray_index = x_on_screen as usize;
-            if sprite_info.distance >= depth_buffer.get(ray_index).copied().unwrap_or(max_render_depth + 1.0) {
-                continue; // This column of the sprite is behind a wall, skip drawing
+            // if sprite_info.distance >= depth_buffer.get(ray_index).copied().unwrap_or(max_render_depth + 1.0) {
+            //     continue; // This column of the sprite is behind a wall, skip drawing
+            // }
+
+            if sprite_info.distance >= depth_buffer.get(ray_index).copied().unwrap_or(f32::MAX) {
+                continue;
             }
+
 
             match sprite_info.sprite_type {
                 RenderableSprite::Player(_) => {
