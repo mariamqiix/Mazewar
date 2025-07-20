@@ -1,25 +1,14 @@
 mod game;
+use game::{map::GameMap, player::Player, projectile::Projectile};
 
-use game::map::GameMap;
-use game::player::Player;
-use game::projectile::Projectile;
-use std::collections::HashSet;
-use std::net::UdpSocket;
-use std::time::{Duration, Instant};
+use std::{collections::HashSet, net::UdpSocket, time::{Duration, Instant}};
+use sdl2::{event::Event, keyboard::Keycode, pixels::Color, rect::Rect, 
+        render::TextureCreator, render::TextureQuery,ttf::Font, video::WindowContext};
 
-use crate::game::raycaster::raycast_for_projectile_range;
-use sdl2::event::Event;
-use sdl2::keyboard::Keycode;
-use sdl2::pixels::Color;
-use sdl2::rect::Rect;
-use sdl2::render::TextureCreator;
-use sdl2::render::TextureQuery;
-use sdl2::ttf::Font;
-use sdl2::video::WindowContext;
 mod helper;
 use helper::*;
 
-use crate::game::raycaster::{Alert, AlertType, create_alert, render_scene_with_alerts};
+use crate::game::raycaster::{Alert, render_scene_with_alerts};
 
 #[allow(unused_assignments)]
 fn main() -> Result<(), String> {

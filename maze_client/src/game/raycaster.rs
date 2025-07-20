@@ -1,15 +1,6 @@
-use sdl2::pixels::Color;
-use sdl2::rect::Rect;
-use sdl2::render::Canvas;
-use sdl2::video::Window;
-//use sdl2::ttf::{Font, Sdl2TtfContext}; 
-use sdl2::ttf::Font; 
+use sdl2::{pixels::Color, rect::Rect, render::Canvas, video::Window, ttf::Font};
+use crate::game::{map::GameMap, player::Player, projectile::Projectile};
 
-use crate::game::map::GameMap;
-use crate::game::player::Player;
-use crate::game::projectile::Projectile;
-
-// Add this struct to hold alert information
 #[allow(dead_code)]
 pub struct Alert {
     pub message: String,
@@ -167,11 +158,14 @@ pub fn render_scene(
 
     let max_render_depth = 20.0;
     // Initialize with a value indicating nothing drawn yet, or a very far distance.
-    let mut depth_buffer = vec![max_render_depth + 1.0; screen_w as usize];
+    let mut depth_buffer = vec![max_render_depth + 1.0; screen_w as usize]; // Or f32::MAX
 
     let fov: f32 = std::f32::consts::FRAC_PI_2;
     let num_rays = screen_w as usize;
+    //let angle_step = fov / 2.0 / num_rays as f32; // Changed from fov to fov/2.0 in the problem (not in the current solution) - double check.
+    // The original `angle_step = fov / num_rays as f32;` is correct for full FOV sweep.
     let angle_step = fov / num_rays as f32;
+
 
     let px = player.x as f32 + 0.5;
     let py = player.y as f32 + 0.5;
@@ -263,7 +257,7 @@ pub fn render_scene(
         while angle_diff > std::f32::consts::PI { angle_diff -= 2.0 * std::f32::consts::PI; }
         while angle_diff < -std::f32::consts::PI { angle_diff += 2.0 * std::f32::consts::PI; }
 
-        if angle_diff.abs() > fov / 2.0 || distance > max_render_depth {
+        if angle_diff.abs() > fov / 2.0 + 0.001 || distance > max_render_depth {
             continue;
         }
 
@@ -345,14 +339,12 @@ pub fn render_scene(
 
             // Check if this column is behind a wall. This is the crucial check.
             let ray_index = x_on_screen as usize;
-            // if sprite_info.distance >= depth_buffer.get(ray_index).copied().unwrap_or(max_render_depth + 1.0) {
-            //     continue; // This column of the sprite is behind a wall, skip drawing
-            // }
-
-            if sprite_info.distance >= depth_buffer.get(ray_index).copied().unwrap_or(f32::MAX) {
-                continue;
+            
+            // MODIFIED LINE: Add a small epsilon to the depth buffer value for sprite culling
+            // This prevents sprites from disappearing too early when close to walls due to precision issues.
+            if sprite_info.distance >= depth_buffer.get(ray_index).copied().unwrap_or(f32::MAX) - 0.01 {
+                continue; // This column of the sprite is behind a wall, skip drawing
             }
-
 
             match sprite_info.sprite_type {
                 RenderableSprite::Player(_) => {
@@ -473,29 +465,3 @@ pub fn raycast_for_projectile_range(
 
     max_check_distance // If nothing hit within max_check_distance
 }
-
-// Helper function to check line of sight between two points, avoiding walls
-// fn has_line_of_sight(map: &GameMap, from_x: f32, from_y: f32, to_x: f32, to_y: f32) -> bool {
-//     let dx = to_x - from_x;
-//     let dy = to_y - from_y;
-//     let distance = (dx * dx + dy * dy).sqrt();
-//     let steps = (distance / 0.1).ceil() as usize; // Check every 0.1 units
-
-//     for i in 0..=steps { // Iterate up to and including the target point
-//         let t = if steps == 0 { 0.0 } else { i as f32 / steps as f32 };
-//         let x = from_x + dx * t;
-//         let y = from_y + dy * t;
-//         let tx = x.floor() as usize;
-//         let ty = y.floor() as usize;
-
-//         if tx >= map.width.try_into().unwrap() || ty >= map.height.try_into().unwrap() {
-//             return false; // Point is outside map boundaries
-//         }
-
-//         if map.is_wall(tx, ty) {
-//             return false; // A wall blocks the line of sight
-//         }
-//     }
-
-//     true // No walls found along the path
-// }

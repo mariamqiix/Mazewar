@@ -1,14 +1,8 @@
-use std::collections::HashMap;
-use std::io::ErrorKind;
-use std::net::{SocketAddr, UdpSocket};
-use std::sync::{Arc, Mutex};
-use std::thread;
-use std::time::Duration;
+use std::{collections::HashMap, io::ErrorKind, net::{SocketAddr, UdpSocket}, sync::{Arc, Mutex}, thread, time::Duration};
 
 mod game;
 mod handler;
-use game::map::Map;
-use game::player::Player;
+use game::{map::Map, player::Player};
 use handler::handle_message; 
 
 pub const TICK_RATE: Duration = Duration::from_millis(16);
@@ -104,17 +98,12 @@ fn main() -> std::io::Result<()> {
 
     // Game loop that can also handle potential inactivity cleanup (if implemented later)
     loop {
-        // Here you would typically process game logic,
+        // process game logic
         // send periodic updates, and potentially check for player inactivity.
-        // For now, it just sleeps to keep the main thread alive.
         thread::sleep(TICK_RATE);
 
         // Example of a minimal game loop action:
         let mut game = game.lock().unwrap();
-        // You could add periodic broadcasts here, or update game state
-        // based on queued inputs from the receive thread.
-        // For this example, we'll keep it simple as the handle_message
-        // already broadcasts on specific events.
 
         // Check for game reset condition
         if game.players.is_empty() && game.map.is_some() {

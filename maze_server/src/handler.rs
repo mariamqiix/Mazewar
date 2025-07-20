@@ -1,12 +1,6 @@
-use crate::{
-    Game,
-    game::{self, map::Map},
-};
+use crate::{Game, game::{self, map::Map}};
 use game::player::{Direction, Player};
-use std::{
-    collections::HashSet,
-    net::{SocketAddr, UdpSocket},
-};
+use std::{collections::HashSet, net::{SocketAddr, UdpSocket}};
 
 pub const MAX_PLAYERS: usize = 20;
 
@@ -229,10 +223,10 @@ pub fn handle_message(socket: &UdpSocket, game: &mut Game, src: &SocketAddr, msg
                         let dy = target.y as isize - shooter_y as isize;
 
                         let hit = match shooter_dir {
-                            Direction::Up => dx < 1 && dy < 0 && dy >= -30,
-                            Direction::Down => dx < 1 && dy > 0 && dy <= 30,
-                            Direction::Left => dy < 1 && dx < 0 && dx >= -30,
-                            Direction::Right => dy < 1 && dx > 0 && dx <= 30, // corrected dx <= 5
+                            Direction::Up => dx < 1 && dy < 0 && dy >= -9,
+                            Direction::Down => dx < 1 && dy > 0 && dy <= 9,
+                            Direction::Left => dy < 1 && dx < 0 && dx >= -9,
+                            Direction::Right => dy < 1 && dx > 0 && dx <= 9, // corrected dx <= 5
                         };
 
                         if hit {
