@@ -1,8 +1,10 @@
-use std::{collections::HashMap, io::ErrorKind, net::{SocketAddr, UdpSocket}, sync::{Arc, Mutex}, thread, time::Duration};
+use std::{collections::HashMap, io::ErrorKind, net::{SocketAddr, UdpSocket}, 
+            sync::{Arc, Mutex}, thread, time::Duration};
 
 mod game;
-mod handler;
 use game::{map::Map, player::Player};
+
+mod handler;
 use handler::handle_message; 
 
 pub const TICK_RATE: Duration = Duration::from_millis(16);
@@ -87,10 +89,6 @@ fn main() -> std::io::Result<()> {
                 Err(e) => {
                     // Other errors during receive (e.g., connection reset by peer)
                     eprintln!("❌ Error receiving from socket: {}", e);
-                    // This error might indicate a client disconnected forcefully
-                    // For UDP, we typically rely on client-sent "Exit" or timeouts
-                    // However, you could check for specific error kinds related to closed connections
-                    // and try to remove the client if possible, but UDP usually doesn't give this info.
                 }
             }
         }

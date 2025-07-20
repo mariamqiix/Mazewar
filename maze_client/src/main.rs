@@ -134,7 +134,7 @@ fn main() -> Result<(), String> {
     let mut killed = false;
     let mut is_winner = false;
 
-    // NEW: Variable to control the game loop for the eliminated player
+    // Variable to control the game loop for the eliminated player
     let mut game_active = true;
 
     'running: loop {

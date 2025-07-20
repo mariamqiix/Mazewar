@@ -1,12 +1,10 @@
-use rand::Rng;
-use rand::seq::SliceRandom;
+use rand::{Rng, seq::SliceRandom};
 
 #[derive(Debug, Clone)]
 pub struct Map {
     pub width: usize,
     pub height: usize,
     pub extra_deadends: usize,
-    //pub name: String,
     pub grid: Vec<Vec<char>>,
 }
 
@@ -32,7 +30,6 @@ impl Map {
             width,
             height,
             extra_deadends,
-            //name: name.to_string(),
             grid,
         };
 

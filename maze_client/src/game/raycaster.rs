@@ -162,8 +162,6 @@ pub fn render_scene(
 
     let fov: f32 = std::f32::consts::FRAC_PI_2;
     let num_rays = screen_w as usize;
-    //let angle_step = fov / 2.0 / num_rays as f32; // Changed from fov to fov/2.0 in the problem (not in the current solution) - double check.
-    // The original `angle_step = fov / num_rays as f32;` is correct for full FOV sweep.
     let angle_step = fov / num_rays as f32;
 
 
@@ -393,8 +391,6 @@ pub fn render_scene(
                 },
                 RenderableSprite::Projectile(_) => {
                     let proj_column_height = sprite_info.sprite_height;
-                    // Projectiles usually align with the floor or center
-                    // For a simple sphere/circle, let's keep it centered vertically
                     let proj_top_y = sprite_center_y - (proj_column_height / 2) as i32;
 
                     canvas.set_draw_color(Color::RGB(shaded_r, shaded_g, shaded_b));

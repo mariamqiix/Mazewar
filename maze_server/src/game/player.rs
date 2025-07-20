@@ -1,7 +1,6 @@
 use rand::Rng;
 use rand::seq::SliceRandom;
 use std::collections::HashSet;
-//use std::time::Instant;
 
 use crate::game::map::Map;
 
@@ -15,8 +14,7 @@ pub struct Player {
     pub score: u32,
     pub kills: u32,
     pub deaths: u32,
-    pub alive: bool, // <--- ADD THIS LINE
-    //pub last_seen: Instant,
+    pub alive: bool
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -95,8 +93,7 @@ impl Player {
             score: 0,
             kills: 0,
             deaths: 0,
-            alive: true, // <--- Initialize this field
-            //last_seen: Instant::now(),
+            alive: true,
         }
     }
 
@@ -113,7 +110,7 @@ impl Player {
             self.health = 0;
             self.deaths += 1;
             // When health drops to 0, mark player as not alive
-            self.alive = false; // <--- Set to false when health is 0
+            self.alive = false; 
         }
     }
 

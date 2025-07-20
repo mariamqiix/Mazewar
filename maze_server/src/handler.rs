@@ -158,8 +158,6 @@ pub fn handle_message(socket: &UdpSocket, game: &mut Game, src: &SocketAddr, msg
                             p.health
                         );
                         broadcast_except(socket, game, update.as_str(), *src);
-
-                        // broadcast_update_except(socket, game, *src);
                     }
                 } else {
                     println!("⚠️ Invalid move direction from {}: {}", src, m);
@@ -175,7 +173,6 @@ pub fn handle_message(socket: &UdpSocket, game: &mut Game, src: &SocketAddr, msg
                     "RIGHT" => p.direction = p.direction.rotate_right(),
                     _ => {}
                 }
-                // broadcast_update_except(socket, game, *src);
                 let update = format!(
                     "Update:{},{},{},{},{}",
                     p.name,
